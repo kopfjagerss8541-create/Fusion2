@@ -3519,6 +3519,7 @@ async function open3DTerrain() {
   });
 
   if (tok) note.textContent = `World Terrain Active · Exit ${Math.round(state.exit_alt_ft_agl)} ft`;
+  if (typeof window.syncActiveWxTo3D === "function") window.syncActiveWxTo3D();
   cesiumViewer.zoomTo(cesiumViewer.entities, new Cesium.HeadingPitchRange(Cesium.Math.toRadians(s.cdDir || 0), Cesium.Math.toRadians(-24), 0));
 }
 
@@ -3552,7 +3553,7 @@ refreshOfflineTileStats();
 </script>
 
 <!-- Weather Operations Quick Layer Bar (works in BOTH 2D Leaflet & 3D Cesium!) -->
-<div id="wx-layer-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[1150] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d141c]/95 backdrop-blur border border-cyan-500/40 shadow-2xl text-[10px] font-semibold">
+<div id="wx-layer-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[2100] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d141c]/95 backdrop-blur border border-cyan-500/40 shadow-2xl text-[10px] font-semibold">
   <button id="wx-tgl-clouds3d" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Animated Global Cloud Cover (2D + 3D)">Clouds</button>
   <button id="wx-tgl-winds3d" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Global Pressure-Level Wind Arrows (2D + 3D)">Aloft Winds</button>
   <button id="wx-tgl-nexrad" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Live US NEXRAD Radar (IEM)">NEXRAD</button>
@@ -3856,6 +3857,26 @@ refreshOfflineTileStats();
 
   document.getElementById("wx-tgl-clouds3d")?.addEventListener("click", toggleClouds3D);
   document.getElementById("wx-tgl-winds3d")?.addEventListener("click", toggleWinds3D);
+  // Re-apply all currently active 2D weather layers whenever Cesium 3D opens or refreshes
+  window.syncActiveWxTo3D = function() {
+    if (typeof cesiumViewer === "undefined" || !cesiumViewer) return;
+    if (wx2D.nexrad) sync3DRadar("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png", "nexrad", true);
+    if (wx2D.radar) {
+      fetch("https://api.rainviewer.com/public/weather-maps.json").then(r => r.json()).then(j => {
+        const latest = (j?.radar?.past || []).slice(-1)[0];
+        if (latest) sync3DRadar(`${j.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`, "rain", true);
+      }).catch(() => {});
+    }
+    if (cloud2DGroup) {
+      stopClouds();
+      toggleClouds3D();
+    }
+    if (winds2DGroup) {
+      stopWinds3D();
+      toggleWinds3D();
+    }
+  };
+
   document.getElementById("wx-tgl-nexrad")?.addEventListener("click", toggleNexrad);
   document.getElementById("wx-tgl-radar")?.addEventListener("click", toggleGlobalRadar);
   document.getElementById("wx-tgl-alerts")?.addEventListener("click", toggleNwsAlerts);
