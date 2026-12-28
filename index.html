@@ -3551,59 +3551,87 @@ updateOfflineEstimate();
 refreshOfflineTileStats();
 </script>
 
-<!-- Weather Operations Quick Layer Bar (toggles live weather across the entire map) -->
-<div id="wx-layer-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[950] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d141c]/95 backdrop-blur border border-cyan-500/40 shadow-2xl text-[10px] font-semibold">
-  <button id="wx-tgl-radar" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300">Radar</button>
-  <button id="wx-tgl-clouds" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300">Clouds</button>
-  <button id="wx-tgl-precip" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300">Precip</button>
-  <button id="wx-tgl-temp" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300">Temp</button>
+<!-- Weather Operations Quick Layer Bar (works in BOTH 2D Leaflet & 3D Cesium!) -->
+<div id="wx-layer-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[1150] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d141c]/95 backdrop-blur border border-cyan-500/40 shadow-2xl text-[10px] font-semibold">
+  <button id="wx-tgl-nexrad" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Live US NEXRAD Radar (IEM)">NEXRAD</button>
+  <button id="wx-tgl-radar" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Global Radar (RainViewer)">Global Radar</button>
+  <button id="wx-tgl-alerts" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Active NWS Warning Polygons">Alerts</button>
   <button id="wx-open-full" class="px-2 py-1 rounded-md bg-cyan-500 text-slate-950 font-bold">Full Wx Ops</button>
   <button id="wx-bar-close" class="px-1.5 py-1 text-slate-400 hover:text-white">×</button>
 </div>
 
-<!-- Full Weather Operations Panel (powered by WeatherLab wx*.js & wx3d*.js) -->
-<div id="wx-ops-modal" class="hidden fixed inset-0 z-[1200] bg-[#060c13]/98 flex flex-col">
+<!-- Full Weather Operations Panel (Live Open-Meteo + NWS + GOES-19 + WPC Fronts) -->
+<div id="wx-ops-modal" class="hidden fixed inset-0 z-[1250] bg-[#060c13]/98 flex flex-col">
   <div class="flex items-center justify-between gap-2 px-3 py-2 bg-[#0d1520] border-b border-[#243447] shrink-0">
-    <div class="flex items-center gap-2 overflow-x-auto">
-      <span class="text-xs font-extrabold tracking-wide text-cyan-300 whitespace-nowrap">WEATHER OPS</span>
-      <button data-wxpage="live" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 whitespace-nowrap">Weather Center</button>
-      <button data-wxpage="world3d" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">3D Weather</button>
-      <button data-wxpage="maps" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">Weather Maps</button>
-      <button data-wxpage="alerts" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">Alerts</button>
+    <div class="flex items-center gap-1.5 overflow-x-auto">
+      <span class="text-xs font-extrabold tracking-wide text-cyan-300 whitespace-nowrap mr-1">WEATHER OPS</span>
+      <button data-wxpage="live" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 whitespace-nowrap">Conditions</button>
+      <button data-wxpage="alerts" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">NWS Alerts</button>
       <button data-wxpage="models" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">Models</button>
-      <button data-wxpage="special" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">Specialized</button>
+      <button data-wxpage="satellite" class="wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap">GOES Sat &amp; Fronts</button>
     </div>
     <button id="wx-ops-close" class="px-2.5 py-1 rounded-lg bg-[#16212e] border border-[#243447] text-xs font-bold text-slate-200">Close</button>
   </div>
-  <div id="wx-ops-mount" class="flex-1 overflow-y-auto p-3 text-slate-100"></div>
+  <div id="wx-ops-mount" class="flex-1 overflow-y-auto p-3 text-slate-100 space-y-3"></div>
 </div>
 
 <script src="wx-units.js"></script>
-<script src="wx.js"></script>
-<script src="wx3d.js"></script>
-<script src="wx3d-close.js"></script>
-<script src="wx3d-surface.js"></script>
-<script src="wx3d-geography.js"></script>
-<script src="wx3d-motion.js"></script>
-<script src="wx3d-scene.js"></script>
-<script src="wx3d-buildings.js"></script>
-<script src="wx3d-dem.js"></script>
 <script>
 (() => {
-  const wxOverlayLayers = {};
-  const setLayerBtn = (id, active) => {
+  const wx2D = {};
+  let wx3DNexradLayer = null;
+  let wx3DRainLayer = null;
+  let wx3DAlertEntities = [];
+
+  const setBtn = (id, on) => {
     const el = document.getElementById(id);
     if (!el) return;
-    el.className = active
-      ? "px-2 py-1 rounded-md border border-cyan-400 bg-cyan-500/25 text-cyan-100"
+    el.className = on
+      ? "px-2 py-1 rounded-md border border-cyan-400 bg-cyan-500/30 text-cyan-100"
       : "px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300";
   };
 
-  async function toggleRainViewerRadar(btnId) {
-    if (wxOverlayLayers.radar) {
-      map.removeLayer(wxOverlayLayers.radar);
-      delete wxOverlayLayers.radar;
-      setLayerBtn(btnId, false);
+  function sync3DRadar(url, type, enable) {
+    if (typeof cesiumViewer === "undefined" || !cesiumViewer) return;
+    try {
+      if (type === "nexrad" && wx3DNexradLayer) { cesiumViewer.imageryLayers.remove(wx3DNexradLayer, true); wx3DNexradLayer = null; }
+      if (type === "rain" && wx3DRainLayer) { cesiumViewer.imageryLayers.remove(wx3DRainLayer, true); wx3DRainLayer = null; }
+      if (enable && url) {
+        const provider = new Cesium.UrlTemplateImageryProvider({
+          url,
+          maximumLevel: type === "nexrad" ? 9 : 7,
+          credit: type === "nexrad" ? "IEM NEXRAD" : "RainViewer"
+        });
+        const layer = cesiumViewer.imageryLayers.addImageryProvider(provider);
+        layer.alpha = 0.62;
+        if (type === "nexrad") wx3DNexradLayer = layer; else wx3DRainLayer = layer;
+      }
+    } catch (e) { console.warn("3D radar sync:", e); }
+  }
+
+  function toggleNexrad() {
+    const url = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png";
+    if (wx2D.nexrad) {
+      map.removeLayer(wx2D.nexrad);
+      delete wx2D.nexrad;
+      sync3DRadar(null, "nexrad", false);
+      setBtn("wx-tgl-nexrad", false);
+      return;
+    }
+    wx2D.nexrad = L.tileLayer(url, {
+      opacity: 0.62, maxZoom: 20, maxNativeZoom: 9, noWrap: true, zIndex: 450,
+      attribution: "IEM NEXRAD / NWS"
+    }).addTo(map);
+    sync3DRadar(url, "nexrad", true);
+    setBtn("wx-tgl-nexrad", true);
+  }
+
+  async function toggleGlobalRadar() {
+    if (wx2D.radar) {
+      map.removeLayer(wx2D.radar);
+      delete wx2D.radar;
+      sync3DRadar(null, "rain", false);
+      setBtn("wx-tgl-radar", false);
       return;
     }
     try {
@@ -3612,22 +3640,64 @@ refreshOfflineTileStats();
       const frames = j?.radar?.past || [];
       const latest = frames[frames.length - 1];
       if (!latest) return;
-      wxOverlayLayers.radar = L.tileLayer(`${j.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`, {
-        opacity: 0.62, zIndex: 450, attribution: "RainViewer"
+      const url = `${j.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`;
+      wx2D.radar = L.tileLayer(url, {
+        opacity: 0.62, maxZoom: 20, maxNativeZoom: 7, noWrap: true, zIndex: 455,
+        attribution: "RainViewer"
       }).addTo(map);
-      setLayerBtn(btnId, true);
-    } catch (e) { console.warn("Radar overlay error:", e); }
+      sync3DRadar(url, "rain", true);
+      setBtn("wx-tgl-radar", true);
+    } catch (e) { console.warn("RainViewer error:", e); }
   }
 
-  function toggleTileOverlay(key, btnId, url, opacity = 0.55) {
-    if (wxOverlayLayers[key]) {
-      map.removeLayer(wxOverlayLayers[key]);
-      delete wxOverlayLayers[key];
-      setLayerBtn(btnId, false);
+  async function toggleNwsAlerts() {
+    if (wx2D.alerts) {
+      map.removeLayer(wx2D.alerts);
+      delete wx2D.alerts;
+      if (typeof cesiumViewer !== "undefined" && cesiumViewer) {
+        wx3DAlertEntities.forEach(en => cesiumViewer.entities.remove(en));
+        wx3DAlertEntities = [];
+      }
+      setBtn("wx-tgl-alerts", false);
       return;
     }
-    wxOverlayLayers[key] = L.tileLayer(url, { opacity, zIndex: 440 }).addTo(map);
-    setLayerBtn(btnId, true);
+    try {
+      const r = await fetch("https://api.weather.gov/alerts/active?status=actual", {
+        headers: { "Accept": "application/geo+json" }
+      });
+      const data = await r.json();
+      const feats = (data.features || []).filter(f => f.geometry);
+      wx2D.alerts = L.geoJSON({ type: "FeatureCollection", features: feats }, {
+        style: f => ({
+          color: /warning/i.test(f.properties?.event || "") ? "#ef4444" : "#f59e0b",
+          weight: 2, fillOpacity: 0.16
+        }),
+        onEachFeature: (f, l) => l.bindPopup(`<b>${f.properties?.event || "Alert"}</b><br>${f.properties?.headline || ""}`)
+      }).addTo(map);
+
+      if (typeof cesiumViewer !== "undefined" && cesiumViewer) {
+        feats.slice(0, 60).forEach(f => {
+          try {
+            const isWarn = /warning/i.test(f.properties?.event || "");
+            const col = isWarn ? Cesium.Color.RED : Cesium.Color.GOLD;
+            const ring = f.geometry.type === "Polygon" ? f.geometry.coordinates[0]
+              : f.geometry.type === "MultiPolygon" ? f.geometry.coordinates[0][0] : null;
+            if (!ring || ring.length < 3) return;
+            const degs = ring.flatMap(pt => [pt[0], pt[1]]);
+            const en = cesiumViewer.entities.add({
+              polygon: {
+                hierarchy: Cesium.Cartesian3.fromDegreesArray(degs),
+                material: col.withAlpha(0.18),
+                outline: true,
+                outlineColor: col.withAlpha(0.85)
+              }
+            });
+            wx3DAlertEntities.push(en);
+          } catch {}
+        });
+      }
+      setBtn("wx-tgl-alerts", true);
+    } catch (e) { console.warn("NWS Alerts error:", e); }
   }
 
   document.getElementById("btn-wx-ops")?.addEventListener("click", () => {
@@ -3636,39 +3706,74 @@ refreshOfflineTileStats();
   document.getElementById("wx-bar-close")?.addEventListener("click", () => {
     document.getElementById("wx-layer-bar")?.classList.add("hidden");
   });
-  document.getElementById("wx-tgl-radar")?.addEventListener("click", () => toggleRainViewerRadar("wx-tgl-radar"));
-  document.getElementById("wx-tgl-clouds")?.addEventListener("click", () => toggleTileOverlay("clouds", "wx-tgl-clouds", "https://tile.openweathermap.org/map/clouds_new/{z}/{x}/{y}.png?appid=demo", 0.5));
-  document.getElementById("wx-tgl-precip")?.addEventListener("click", () => toggleTileOverlay("precip", "wx-tgl-precip", "https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=demo", 0.5));
-  document.getElementById("wx-tgl-temp")?.addEventListener("click", () => toggleTileOverlay("temp", "wx-tgl-temp", "https://tile.openweathermap.org/map/temp_new/{z}/{x}/{y}.png?appid=demo", 0.45));
+  document.getElementById("wx-tgl-nexrad")?.addEventListener("click", toggleNexrad);
+  document.getElementById("wx-tgl-radar")?.addEventListener("click", toggleGlobalRadar);
+  document.getElementById("wx-tgl-alerts")?.addEventListener("click", toggleNwsAlerts);
 
+  // Full Weather Operations Modal (live fetches using current DIP coordinates)
   const modal = document.getElementById("wx-ops-modal");
   const mount = document.getElementById("wx-ops-mount");
-  const renderWxPage = (page) => {
+  const getDIP = () => ({ lat: Number(state.dip_lat) || 35.19, lon: Number(state.dip_lon) || -79.46 });
+
+  async function renderWxPage(page) {
     document.querySelectorAll(".wxpage-btn").forEach(b => {
       const active = b.dataset.wxpage === page;
       b.className = active
         ? "wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-cyan-500/20 border border-cyan-400/50 text-cyan-200 whitespace-nowrap"
         : "wxpage-btn px-2 py-1 rounded text-[10px] font-semibold bg-[#16212e] border border-[#243447] text-slate-300 whitespace-nowrap";
     });
-    if (!mount) return;
-    mount.innerHTML = "";
-    try {
-      if (window.WX_PAGES && typeof window.WX_PAGES[page] === "function") {
-        window.WX_PAGES[page](mount);
-      } else if (typeof window.renderWxPage === "function") {
-        window.renderWxPage(page, mount);
-      } else if (page === "world3d" && window.WX3D && typeof window.WX3D.mount === "function") {
-        window.WX3D.mount(mount);
-      } else {
-        mount.innerHTML = `<div class="p-4 rounded-xl bg-[#0d1520] border border-[#243447] text-xs text-slate-300 space-y-2">
-          <div class="font-bold text-cyan-300 uppercase">Weather Operations Module: ${page}</div>
-          <p>Live WeatherLab <code>wx.js</code> and <code>wx3d.js</code> modules are bundled locally in this GitHub package. Use the map-wide <strong>Radar / Clouds / Precip / Temp</strong> bar to overlay weather across the entire mission map.</p>
+    const { lat, lon } = getDIP();
+    mount.innerHTML = `<div class="text-xs text-slate-400 p-2">Loading live ${page} data for ${lat.toFixed(4)}, ${lon.toFixed(4)}…</div>`;
+
+    if (page === "live") {
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_gusts_10m&temperature_unit=fahrenheit&wind_speed_unit=kn&forecast_days=1&timezone=auto`;
+        const d = await (await fetch(url)).json();
+        const c = d.current || {};
+        mount.innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">TEMP</div><div class="text-base font-bold text-cyan-300">${c.temperature_2m ?? "--"}°F</div></div>
+            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">DEW POINT / RH</div><div class="text-base font-bold text-sky-300">${c.dew_point_2m ?? "--"}°F · ${c.relative_humidity_2m ?? "--"}%</div></div>
+            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">SURFACE WIND</div><div class="text-base font-bold text-emerald-300">${c.wind_direction_10m ?? "--"}° / ${c.wind_speed_10m ?? "--"} kt</div></div>
+            <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[9px] text-slate-400">GUSTS / CLOUDS</div><div class="text-base font-bold text-amber-300">${c.wind_gusts_10m ?? "--"} kt · ${c.cloud_cover ?? "--"}%</div></div>
+          </div>
+          <div class="p-3 rounded-lg bg-[#0d1520] border border-[#243447] text-[11px] text-slate-300">
+            <div class="font-bold text-cyan-300 mb-2">Next 12 Hours (Open-Meteo Live)</div>
+            <div class="overflow-x-auto"><table class="w-full text-left font-mono text-[10px]">
+              <tr class="text-slate-400 border-b border-[#243447]"><th class="py-1 pr-3">Hour</th><th class="pr-3">Temp</th><th class="pr-3">PoP</th><th class="pr-3">Wind</th><th>Gust</th></tr>
+              ${(d.hourly?.time || []).slice(0, 12).map((t, i) => `<tr class="border-b border-[#1b2838]"><td class="py-1 pr-3">${t.slice(11)}</td><td class="pr-3">${d.hourly.temperature_2m[i]}°F</td><td class="pr-3">${d.hourly.precipitation_probability[i]}%</td><td class="pr-3">${d.hourly.wind_speed_10m[i]} kt</td><td>${d.hourly.wind_gusts_10m[i]} kt</td></tr>`).join("")}
+            </table></div>
+          </div>`;
+      } catch (e) { mount.innerHTML = `<div class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">Unable to load live conditions: ${e.message}</div>`; }
+    } else if (page === "alerts") {
+      try {
+        const d = await (await fetch(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`, { headers: { "Accept": "application/geo+json" } })).json();
+        const feats = d.features || [];
+        mount.innerHTML = feats.length
+          ? feats.map(f => `<div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/40 text-xs space-y-1"><div class="font-bold text-amber-300">${f.properties?.event}</div><div class="text-slate-200">${f.properties?.headline || ""}</div><div class="text-[10px] text-slate-400">${f.properties?.areaDesc || ""}</div></div>`).join("")
+          : `<div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/40 text-xs text-emerald-200">No active NWS alerts returned for ${lat.toFixed(3)}, ${lon.toFixed(3)}.</div>`;
+      } catch (e) { mount.innerHTML = `<div class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">NWS alerts unavailable (outside U.S. or network error).</div>`; }
+    } else if (page === "models") {
+      try {
+        const models = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless"];
+        const res = await Promise.allSettled(models.map(m => fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&models=${m}&hourly=wind_speed_10m,temperature_2m&wind_speed_unit=kn&temperature_unit=fahrenheit&forecast_days=1&timezone=GMT`).then(r => r.json())));
+        const rows = models.map((m, i) => {
+          const d = res[i].status === "fulfilled" ? res[i].value : null;
+          const ws = d?.hourly?.wind_speed_10m?.slice(0, 6) || [];
+          const ts = d?.hourly?.temperature_2m?.slice(0, 6) || [];
+          return `<tr class="border-b border-[#1b2838]"><td class="py-1.5 pr-3 font-bold text-cyan-300">${m}</td><td class="pr-3">${ws.length ? ws.map(v => Math.round(v)).join(" / ") + " kt" : "N/A"}</td><td>${ts.length ? ts.map(v => Math.round(v)).join(" / ") + "°F" : "N/A"}</td></tr>`;
+        }).join("");
+        mount.innerHTML = `<div class="p-3 rounded-lg bg-[#0d1520] border border-[#243447] text-xs"><div class="font-bold text-cyan-300 mb-2">Model Comparison (Next 6 Hours — UTC)</div><table class="w-full text-left font-mono text-[10px]"><tr class="text-slate-400 border-b border-[#243447]"><th class="py-1 pr-3">Model</th><th class="pr-3">Wind Speed (kt)</th><th>Temp (°F)</th></tr>${rows}</table></div>`;
+      } catch (e) { mount.innerHTML = `<div class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">Model comparison unavailable.</div>`; }
+    } else if (page === "satellite") {
+      const ts = Math.floor(Date.now() / 300000);
+      mount.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[10px] font-bold text-cyan-300 mb-1.5">GOES-19 CONUS GeoColor Satellite</div><img class="w-full rounded border border-[#243447]" src="https://cdn.star.nesdis.noaa.gov/GOES19/ABI/CONUS/GEOCOLOR/1250x750.jpg?v=${ts}" alt="GOES-19 GeoColor"></div>
+          <div class="p-2.5 rounded-lg bg-[#0d1520] border border-[#243447]"><div class="text-[10px] font-bold text-cyan-300 mb-1.5">WPC Surface Analysis &amp; Fronts</div><img class="w-full rounded border border-[#243447]" src="https://www.wpc.ncep.noaa.gov/sfc/namussfcwbg.gif?v=${ts}" alt="WPC Surface Analysis"></div>
         </div>`;
-      }
-    } catch (err) {
-      mount.innerHTML = `<div class="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">Weather Ops render note: ${err.message}</div>`;
     }
-  };
+  }
 
   document.getElementById("wx-open-full")?.addEventListener("click", () => {
     modal?.classList.remove("hidden");
