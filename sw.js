@@ -1,1 +1,26 @@
-const CACHE='weatherlab-v14';const ASSETS=['./','index.html','style.css','content.js','app.js','manifest.json','icon.svg','hero.png','atlas.png','wx-units.js','wx.js','wx.css','wx3d.js','wx3d-close.js','wx3d-surface.js','wx3d-geography.js','wx3d-motion.js','wx3d-scene.js','wx3d-buildings.js','wx3d-dem.js','wx3d.css','cloudphotos.js','cloudatlas.js','cloudatlas.css','cloudphotos/advection-fog.webp','cloudphotos/altocumulus.webp','cloudphotos/altostratus.webp','cloudphotos/arcus.webp','cloudphotos/asperitas.webp','cloudphotos/banner.webp','cloudphotos/calvus.webp','cloudphotos/cap.webp','cloudphotos/capillatus.webp','cloudphotos/castellanus.webp','cloudphotos/cataractagenitus.webp','cloudphotos/cauda.webp','cloudphotos/cavum.webp','cloudphotos/cirrocumulus.webp','cloudphotos/cirrostratus.webp','cloudphotos/cirrus.webp','cloudphotos/congestus.webp','cloudphotos/contrail.webp','cloudphotos/cumulonimbus.webp','cloudphotos/cumulus.webp','cloudphotos/duplicatus.webp','cloudphotos/fibratus.webp','cloudphotos/flammagenitus.webp','cloudphotos/floccus.webp','cloudphotos/fluctus.webp','cloudphotos/flumen.webp','cloudphotos/foehn.webp','cloudphotos/fog.webp','cloudphotos/fractus.webp','cloudphotos/freezing-fog.webp','cloudphotos/genitus.webp','cloudphotos/homogenitus.webp','cloudphotos/homomutatus.webp','cloudphotos/humilis.webp','cloudphotos/ice-fog.webp','cloudphotos/incus.webp','cloudphotos/intortus.webp','cloudphotos/lacunosus.webp','cloudphotos/lenticularis.webp','cloudphotos/mamma.webp','cloudphotos/mediocris.webp','cloudphotos/murus.webp','cloudphotos/mutatus.webp','cloudphotos/nacreous.webp','cloudphotos/nebulosus.webp','cloudphotos/nimbostratus.webp','cloudphotos/nitric-acid.webp','cloudphotos/noctilucent.webp','cloudphotos/opacus.webp','cloudphotos/overshooting.webp','cloudphotos/pannus.webp','cloudphotos/perlucidus.webp','cloudphotos/pileus.webp','cloudphotos/praecipitatio.webp','cloudphotos/precip-fog.webp','cloudphotos/radiation-fog.webp','cloudphotos/radiatus.webp','cloudphotos/rotor.webp','cloudphotos/silvagenitus.webp','cloudphotos/spissatus.webp','cloudphotos/steam-fog.webp','cloudphotos/stratiformis.webp','cloudphotos/stratocumulus.webp','cloudphotos/stratus.webp','cloudphotos/translucidus.webp','cloudphotos/tuba.webp','cloudphotos/uncinus.webp','cloudphotos/undulatus.webp','cloudphotos/upslope-fog.webp','cloudphotos/velum.webp','cloudphotos/vertebratus.webp','cloudphotos/virga.webp','cloudphotos/volutus.webp','vendor/leaflet/leaflet.js','vendor/leaflet/leaflet.css'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>caches.match(e.request).then(r=>r||((e.request.mode==='navigate')?caches.match('index.html'):Response.error()))))});
+const CACHE_NAME = "fusion-amp-pwa-v38";
+const TILE_CACHE_NAME = "fusion-amp-tiles-v1";
+const PRECACHE = [
+  "./", "./index.html", "./manifest.json",
+  "./vendor/leaflet/leaflet.css", "./vendor/leaflet/leaflet.js"
+];
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(CACHE_NAME).then(c => Promise.allSettled(PRECACHE.map(u => c.add(u)))));
+  self.skipWaiting();
+});
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME && k !== TILE_CACHE_NAME).map(k => caches.delete(k)))));
+  self.clients.claim();
+});
+self.addEventListener("fetch", e => {
+  const url = e.request.url;
+  if (e.request.mode === "navigate") {
+    e.respondWith(fetch(e.request).catch(() => caches.match("./index.html")));
+    return;
+  }
+  if (/arcgisonline|nationalmap\.gov|rainviewer\.com/.test(url)) {
+    e.respondWith(caches.open(TILE_CACHE_NAME).then(c => c.match(e.request).then(r => r || fetch(e.request))));
+    return;
+  }
+  e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+});
