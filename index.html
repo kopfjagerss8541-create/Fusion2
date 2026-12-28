@@ -3275,6 +3275,7 @@ async function open3DTerrain() {
     }
     cesiumViewer.entities.add({
       position: airPos,
+      properties: { aerialLat: pt.lat, aerialLon: pt.lon, aerialLabel: label },
       point: {
         pixelSize: 10,
         color: col,
@@ -3471,6 +3472,7 @@ async function open3DTerrain() {
     const col = Cesium.Color.fromCssColorString(colHex);
     cesiumViewer.entities.add({
       position: Cesium.Cartesian3.fromDegrees(a.lon, a.lat, (a.elev || groundM) + 4),
+      properties: { aerialLat: a.lat, aerialLon: a.lon, aerialLabel: a.label },
       point: { pixelSize: 9, color: col, outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5 },
       label: make3DLabel(`${a.label} ${a.grade==="AVOID"?"✕":a.grade==="UNSCANNED"?"?":`${a.score}%`}`, { scale: 0.45, fillColor: col, ox: 0, oy: -10 })
     });
@@ -3493,6 +3495,7 @@ async function open3DTerrain() {
       const sym = h.kind === "military" ? "🎯" : h.kind === "power" ? "⚡" : h.kind === "water" ? "💧" : h.kind === "wood" ? "🌲" : "⚠";
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(h.lon, h.lat, groundM + 6),
+        properties: { aerialLat: h.lat, aerialLon: h.lon, aerialLabel: h.label },
         point: { pixelSize: 7, color: Cesium.Color.fromCssColorString(colHex), outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
         label: make3DLabel(`${sym} ${h.label}`, { scale: 0.42, fillColor: Cesium.Color.WHITE, ox: 0, oy: -9, maxDist: h.kind === "military" || h.kind === "power" ? 28000 : 14000 })
       });
@@ -3519,6 +3522,57 @@ async function open3DTerrain() {
   });
 
   if (tok) note.textContent = `World Terrain Active · Exit ${Math.round(state.exit_alt_ft_agl)} ft`;
+  // Airplane icon at the START of the 3D flight path
+  if (s.flightPath && s.flightPath.length >= 2) {
+    const startPt = s.flightPath[0];
+    const hdgDeg = Number(state.aircraft_heading_mag_deg) || 0;
+    if (!window._planeTex3D) {
+      const cv = document.createElement("canvas"); cv.width = 64; cv.height = 64;
+      const cx = cv.getContext("2d");
+      cx.translate(32, 32);
+      cx.fillStyle = "#22c55e"; cx.strokeStyle = "#ffffff"; cx.lineWidth = 2.5;
+      cx.beginPath();
+      cx.moveTo(0, -24); cx.lineTo(5, -8); cx.lineTo(24, 4); cx.lineTo(24, 10);
+      cx.lineTo(5, 3); cx.lineTo(4, 16); cx.lineTo(12, 22); cx.lineTo(12, 26);
+      cx.lineTo(0, 21); cx.lineTo(-12, 26); cx.lineTo(-12, 22); cx.lineTo(-4, 16);
+      cx.lineTo(-5, 3); cx.lineTo(-24, 10); cx.lineTo(-24, 4); cx.lineTo(-5, -8);
+      cx.closePath(); cx.fill(); cx.stroke();
+      window._planeTex3D = cv.toDataURL("image/png");
+    }
+    cesiumViewer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(startPt[1], startPt[0], exitAltM),
+      properties: { aerialLat: startPt[0], aerialLon: startPt[1], aerialLabel: "AC START" },
+      billboard: {
+        image: window._planeTex3D,
+        width: 30, height: 30,
+        rotation: -Cesium.Math.toRadians(hdgDeg),
+        disableDepthTestDistance: Number.POSITIVE_INFINITY
+      },
+      label: make3DLabel("AC START", { scale: 0.44, fillColor: Cesium.Color.LIME, oy: -20 })
+    });
+  }
+
+  // Click ANY marker or point on the 3D globe to open Zoom 17 Aerial Lookdown!
+  if (!window._cesiumAerialHandler && cesiumViewer) {
+    window._cesiumAerialHandler = new Cesium.ScreenSpaceEventHandler(cesiumViewer.scene.canvas);
+    window._cesiumAerialHandler.setInputAction((click) => {
+      if (typeof openAerialLookdown !== "function") return;
+      const picked = cesiumViewer.scene.pick(click.position);
+      if (Cesium.defined(picked) && picked.id && picked.id.properties && picked.id.properties.aerialLat) {
+        const la = picked.id.properties.aerialLat.getValue();
+        const lo = picked.id.properties.aerialLon.getValue();
+        const lbl = picked.id.properties.aerialLabel ? picked.id.properties.aerialLabel.getValue() : "3D Point";
+        openAerialLookdown(la, lo, lbl);
+        return;
+      }
+      const cart = cesiumViewer.camera.pickEllipsoid(click.position, cesiumViewer.scene.globe.ellipsoid);
+      if (cart) {
+        const c = Cesium.Cartographic.fromCartesian(cart);
+        openAerialLookdown(Cesium.Math.toDegrees(c.latitude), Cesium.Math.toDegrees(c.longitude), "3D Ground Point");
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  }
+
   if (typeof window.syncActiveWxTo3D === "function") window.syncActiveWxTo3D();
   cesiumViewer.zoomTo(cesiumViewer.entities, new Cesium.HeadingPitchRange(Cesium.Math.toRadians(s.cdDir || 0), Cesium.Math.toRadians(-24), 0));
 }
