@@ -3519,7 +3519,6 @@ async function open3DTerrain() {
   });
 
   if (tok) note.textContent = `World Terrain Active · Exit ${Math.round(state.exit_alt_ft_agl)} ft`;
-  if (typeof window.syncActiveWxTo3D === "function") window.syncActiveWxTo3D();
   cesiumViewer.zoomTo(cesiumViewer.entities, new Cesium.HeadingPitchRange(Cesium.Math.toRadians(s.cdDir || 0), Cesium.Math.toRadians(-24), 0));
 }
 
@@ -3553,13 +3552,12 @@ refreshOfflineTileStats();
 </script>
 
 <!-- Weather Operations Quick Layer Bar (works in BOTH 2D Leaflet & 3D Cesium!) -->
-<div id="wx-layer-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[2100] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d141c]/95 backdrop-blur border border-cyan-500/40 shadow-2xl text-[10px] font-semibold">
-  <button id="wx-tgl-clouds3d" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Animated Global Cloud Cover (2D + 3D)">Clouds</button>
-  <button id="wx-tgl-winds3d" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Global Pressure-Level Wind Arrows (2D + 3D)">Aloft Winds</button>
+<div id="wx-layer-bar" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-[1150] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0d141c]/95 backdrop-blur border border-cyan-500/40 shadow-2xl text-[10px] font-semibold">
   <button id="wx-tgl-nexrad" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Live US NEXRAD Radar (IEM)">NEXRAD</button>
   <button id="wx-tgl-radar" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Global Radar (RainViewer)">Global Radar</button>
   <button id="wx-tgl-alerts" class="px-2 py-1 rounded-md border border-[#243447] bg-[#16212e] text-slate-300" title="Active NWS Warning Polygons">Alerts</button>
-  <button id="wx-open-full" class="px-2 py-1 rounded-md bg-cyan-500 text-slate-950 font-bold">Full Wx Ops</button>
+  <button id="wx-open-native3d" class="px-2 py-1 rounded-md bg-emerald-400 text-slate-950 font-bold">3D Weather</button>
+  <button id="wx-open-full" class="px-2 py-1 rounded-md bg-cyan-500 text-slate-950 font-bold">Wx Ops</button>
   <button id="wx-bar-close" class="px-1.5 py-1 text-slate-400 hover:text-white">×</button>
 </div>
 
@@ -3709,174 +3707,6 @@ refreshOfflineTileStats();
   document.getElementById("wx-bar-close")?.addEventListener("click", () => {
     document.getElementById("wx-layer-bar")?.classList.add("hidden");
   });
-
-  // Global Animated Cloud Cover (Open-Meteo low/mid/high cloud layers across entire map view, 2D + 3D)
-  let cloud2DGroup = null, cloud3DEntities = [], cloudAnimTimer = null, cloudItems = [];
-  function stopClouds() {
-    if (cloudAnimTimer) { clearInterval(cloudAnimTimer); cloudAnimTimer = null; }
-    if (cloud2DGroup) { map.removeLayer(cloud2DGroup); cloud2DGroup = null; }
-    if (typeof cesiumViewer !== "undefined" && cesiumViewer) {
-      cloud3DEntities.forEach(en => cesiumViewer.entities.remove(en));
-    }
-    cloud3DEntities = []; cloudItems = [];
-    setBtn("wx-tgl-clouds3d", false);
-  }
-  async function toggleClouds3D() {
-    if (cloud2DGroup || cloud3DEntities.length) { stopClouds(); return; }
-    setBtn("wx-tgl-clouds3d", true);
-    try {
-      const b = map.getBounds();
-      const sLat = b.getSouth(), nLat = b.getNorth(), wLon = b.getWest(), eLon = b.getEast();
-      const lats = [], lons = [];
-      for (let r = 0; r < 4; r++) {
-        for (let c = 0; c < 4; c++) {
-          lats.push((sLat + (nLat - sLat) * (r + 0.5) / 4).toFixed(3));
-          lons.push((wLon + (eLon - wLon) * (c + 0.5) / 4).toFixed(3));
-        }
-      }
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats.join(",")}&longitude=${lons.join(",")}&current=cloud_cover_low,cloud_cover_mid,cloud_cover_high,wind_speed_10m,wind_direction_10m&wind_speed_unit=kn`;
-      const data = await (await fetch(url)).json();
-      const arr = Array.isArray(data) ? data : [data];
-      cloud2DGroup = L.layerGroup().addTo(map);
-      const cellR = Math.max(8000, Math.min(90000, Math.abs(nLat - sLat) * 111320 / 6));
-
-      arr.forEach((pt, idx) => {
-        const cur = pt.current || {};
-        const lat = parseFloat(lats[idx]), lon = parseFloat(lons[idx]);
-        const dir = ((Number(cur.wind_direction_10m) || 270) + 180) % 360;
-        const spd = Math.max(2, Number(cur.wind_speed_10m) || 8);
-        const layers = [
-          { pct: cur.cloud_cover_low || 0, altM: 1800, col: "#e2e8f0", op: 0.36 },
-          { pct: cur.cloud_cover_mid || 0, altM: 5500, col: "#cbd5e1", op: 0.30 },
-          { pct: cur.cloud_cover_high || 0, altM: 9200, col: "#f8fafc", op: 0.24 }
-        ];
-        layers.forEach(ly => {
-          if (ly.pct < 15) return;
-          const rM = cellR * (0.55 + 0.7 * (ly.pct / 100));
-          const c2d = L.circle([lat, lon], {
-            radius: rM, color: "transparent", fillColor: ly.col,
-            fillOpacity: Math.min(0.45, ly.op * (ly.pct / 75)), interactive: false
-          }).addTo(cloud2DGroup);
-          let c3d = null;
-          if (typeof cesiumViewer !== "undefined" && cesiumViewer) {
-            c3d = cesiumViewer.entities.add({
-              position: Cesium.Cartesian3.fromDegrees(lon, lat, ly.altM),
-              ellipsoid: {
-                radii: new Cesium.Cartesian3(rM, rM * 0.85, Math.max(250, rM * 0.08)),
-                material: Cesium.Color.WHITE.withAlpha(Math.min(0.48, ly.op * (ly.pct / 70)))
-              }
-            });
-            cloud3DEntities.push(c3d);
-          }
-          cloudItems.push({ lat, lon, altM: ly.altM, dir, spd, c2d, c3d });
-        });
-      });
-
-      // Gentle live drift animation along wind direction
-      const dRad = Math.PI / 180;
-      cloudAnimTimer = setInterval(() => {
-        cloudItems.forEach(it => {
-          const stepDeg = 0.00045 * Math.min(30, it.spd);
-          it.lat += Math.cos(it.dir * dRad) * stepDeg;
-          it.lon += Math.sin(it.dir * dRad) * stepDeg;
-          it.c2d.setLatLng([it.lat, it.lon]);
-          if (it.c3d) it.c3d.position = Cesium.Cartesian3.fromDegrees(it.lon, it.lat, it.altM);
-        });
-      }, 650);
-    } catch (e) { console.warn("Cloud layer error:", e); stopClouds(); }
-  }
-
-  // Global Pressure-Level Aloft Wind Arrows (925..200 hPa across entire map view, 2D + 3D)
-  let winds2DGroup = null, winds3DEntities = [];
-  function stopWinds3D() {
-    if (winds2DGroup) { map.removeLayer(winds2DGroup); winds2DGroup = null; }
-    if (typeof cesiumViewer !== "undefined" && cesiumViewer) {
-      winds3DEntities.forEach(en => cesiumViewer.entities.remove(en));
-    }
-    winds3DEntities = [];
-    setBtn("wx-tgl-winds3d", false);
-  }
-  async function toggleWinds3D() {
-    if (winds2DGroup || winds3DEntities.length) { stopWinds3D(); return; }
-    setBtn("wx-tgl-winds3d", true);
-    try {
-      const b = map.getBounds();
-      const sLat = b.getSouth(), nLat = b.getNorth(), wLon = b.getWest(), eLon = b.getEast();
-      const lats = [], lons = [];
-      for (let r = 0; r < 3; r++) {
-        for (let c = 0; c < 3; c++) {
-          lats.push((sLat + (nLat - sLat) * (r + 0.5) / 3).toFixed(3));
-          lons.push((wLon + (eLon - wLon) * (c + 0.5) / 3).toFixed(3));
-        }
-      }
-      const levels = [
-        { p: 925, altM: 760,  col: "#4ade80" },
-        { p: 850, altM: 1450, col: "#2dd4bf" },
-        { p: 700, altM: 3000, col: "#38bdf8" },
-        { p: 500, altM: 5570, col: "#60a5fa" },
-        { p: 300, altM: 9160, col: "#a78bfa" },
-        { p: 250, altM: 10360, col: "#c084fc" },
-        { p: 200, altM: 11780, col: "#e879f9" }
-      ];
-      const hVars = levels.flatMap(l => [`wind_speed_${l.p}hPa`, `wind_direction_${l.p}hPa`]).join(",");
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats.join(",")}&longitude=${lons.join(",")}&hourly=${hVars}&wind_speed_unit=kn&forecast_days=1&timezone=GMT`;
-      const data = await (await fetch(url)).json();
-      const arr = Array.isArray(data) ? data : [data];
-      winds2DGroup = L.layerGroup().addTo(map);
-      const spanM = Math.max(12000, Math.min(110000, Math.abs(nLat - sLat) * 111320 / 6));
-
-      arr.forEach((pt, idx) => {
-        const h = pt.hourly || {};
-        const lat = parseFloat(lats[idx]), lon = parseFloat(lons[idx]);
-        levels.forEach(ly => {
-          const spd = Number(h[`wind_speed_${ly.p}hPa`]?.[0]);
-          const dirFrom = Number(h[`wind_direction_${ly.p}hPa`]?.[0]);
-          if (!Number.isFinite(spd) || !Number.isFinite(dirFrom)) return;
-          const pushDeg = (dirFrom + 180) % 360;
-          const lenM = Math.max(spanM * 0.25, Math.min(spanM * 1.1, spanM * (spd / 50)));
-          const tLat = lat + Math.cos(pushDeg * Math.PI / 180) * (lenM / 111320);
-          const tLon = lon + Math.sin(pushDeg * Math.PI / 180) * (lenM / (111320 * Math.cos(lat * Math.PI / 180)));
-          if (ly.p === 850) {
-            L.polyline([[lat, lon], [tLat, tLon]], { color: ly.col, weight: 2.5, opacity: 0.9 }).addTo(winds2DGroup);
-            L.circleMarker([tLat, tLon], { radius: 3, color: ly.col, fillColor: ly.col, fillOpacity: 1 }).addTo(winds2DGroup);
-          }
-          if (typeof cesiumViewer !== "undefined" && cesiumViewer) {
-            const en = cesiumViewer.entities.add({
-              polyline: {
-                positions: [Cesium.Cartesian3.fromDegrees(lon, lat, ly.altM), Cesium.Cartesian3.fromDegrees(tLon, tLat, ly.altM)],
-                width: 4,
-                material: new Cesium.PolylineArrowMaterialProperty(Cesium.Color.fromCssColorString(ly.col))
-              }
-            });
-            winds3DEntities.push(en);
-          }
-        });
-      });
-    } catch (e) { console.warn("Aloft winds error:", e); stopWinds3D(); }
-  }
-
-  document.getElementById("wx-tgl-clouds3d")?.addEventListener("click", toggleClouds3D);
-  document.getElementById("wx-tgl-winds3d")?.addEventListener("click", toggleWinds3D);
-  // Re-apply all currently active 2D weather layers whenever Cesium 3D opens or refreshes
-  window.syncActiveWxTo3D = function() {
-    if (typeof cesiumViewer === "undefined" || !cesiumViewer) return;
-    if (wx2D.nexrad) sync3DRadar("https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png", "nexrad", true);
-    if (wx2D.radar) {
-      fetch("https://api.rainviewer.com/public/weather-maps.json").then(r => r.json()).then(j => {
-        const latest = (j?.radar?.past || []).slice(-1)[0];
-        if (latest) sync3DRadar(`${j.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`, "rain", true);
-      }).catch(() => {});
-    }
-    if (cloud2DGroup) {
-      stopClouds();
-      toggleClouds3D();
-    }
-    if (winds2DGroup) {
-      stopWinds3D();
-      toggleWinds3D();
-    }
-  };
-
   document.getElementById("wx-tgl-nexrad")?.addEventListener("click", toggleNexrad);
   document.getElementById("wx-tgl-radar")?.addEventListener("click", toggleGlobalRadar);
   document.getElementById("wx-tgl-alerts")?.addEventListener("click", toggleNwsAlerts);
@@ -3955,6 +3785,33 @@ refreshOfflineTileStats();
   });
   document.querySelectorAll(".wxpage-btn").forEach(b => {
     b.addEventListener("click", () => renderWxPage(b.dataset.wxpage));
+  });
+})();
+</script>
+
+
+<!-- Native WeatherLab 3D Weather Volume Modal (NO sidebar, NO Academy — centered on Fusion DIP) -->
+<div id="wx3d-native-modal" class="hidden fixed inset-0 z-[2200] bg-[#081724] flex flex-col">
+  <div class="flex items-center justify-between px-3 py-2 bg-[#0d1520] border-b border-[#243447] shrink-0">
+    <span class="text-xs font-extrabold tracking-wide text-emerald-300">3D WEATHER VOLUME — LIVE DIP</span>
+    <button id="wx3d-native-close" class="px-3 py-1 rounded-lg bg-[#16212e] border border-[#243447] text-xs font-bold text-slate-200">Close</button>
+  </div>
+  <iframe id="wx3d-native-frame" style="flex:1;width:100%;height:100%;border:0;display:block;background:#081724;" allow="geolocation"></iframe>
+</div>
+<script>
+(() => {
+  const m = document.getElementById("wx3d-native-modal");
+  const f = document.getElementById("wx3d-native-frame");
+  document.getElementById("wx-open-native3d")?.addEventListener("click", () => {
+    const lat = Number(state.dip_lat) || 35.19;
+    const lon = Number(state.dip_lon) || -79.46;
+    const name = encodeURIComponent(state.mission_name || "Fusion DIP");
+    f.src = `./wx3d/view.html?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&name=${name}`;
+    m?.classList.remove("hidden");
+  });
+  document.getElementById("wx3d-native-close")?.addEventListener("click", () => {
+    m?.classList.add("hidden");
+    f.src = "about:blank";
   });
 })();
 </script>
