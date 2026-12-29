@@ -654,6 +654,11 @@ const LAYER_DEFS = [
 ];
 
 let layerVis = Object.fromEntries(LAYER_DEFS.map(([k]) => [k, true]));
+let layerOpacity = Object.fromEntries(LAYER_DEFS.map(([k]) => [k, 1]));
+function getOp(k, fallback = 1) {
+  const v = layerOpacity && typeof layerOpacity[k] === "number" ? layerOpacity[k] : fallback;
+  return Math.max(0.05, Math.min(1, v));
+}
 let state = loadState();
 let lastSolution = null;
 let units = "MET"; // MET or IMP
@@ -1678,9 +1683,23 @@ function renderAll() {
     }
   }
   if (show("windCone") && s.cdDriftM > 0) {
-    const left = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir - 18 + 360) % 360, s.cdDriftM * 1.15);
-    const right = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + 18) % 360, s.cdDriftM * 1.15);
-    L.polygon([[s.dip.lat, s.dip.lon], left, right], { color: "#f59e0b", weight: 1, fillOpacity: 0.09, interactive: false }).addTo(overlayGroup);
+    const _openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
+    const _sfM = (Number(state.canopy_safety_factor_kft) || 0) * _openK * 15;
+    const _vAir = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
+    const _gBest = Math.max(1.5, Number(state.glide_ratio_best) || 3.5);
+    const _gMin = Math.max(1.0, Number(state.glide_ratio_min) || 2.0);
+    const _spreadDeg = Math.max(8, Math.min(48, Math.round(Math.atan2((_gBest - _gMin) * 1.2 + 1.0, Math.max(2, _vAir / 8)) * 180 / Math.PI)));
+    const _coneLen = Math.max(250, s.cdDriftM * 1.08 + _sfM);
+    const _wcOp = getOp("windCone", 1);
+    const _fanPts = [[s.dip.lat, s.dip.lon]];
+    const _steps = 16;
+    for (let i = 0; i <= _steps; i++) {
+      const _ang = (s.cdDir - _spreadDeg + (2 * _spreadDeg * i) / _steps + 360) % 360;
+      _fanPts.push(offsetLatLon(s.dip.lat, s.dip.lon, _ang, _coneLen));
+    }
+    L.polygon(_fanPts, { color: "#f59e0b", weight: 1.5, opacity: 0.85 * _wcOp, fillColor: "#f59e0b", fillOpacity: 0.14 * _wcOp, interactive: true })
+      .bindTooltip(`Wind Cone: ±${_spreadDeg}° · ${( _coneLen / 1000 ).toFixed(2)} km (V=${_vAir}kt, G=${_gMin}-${_gBest}:1)`, { sticky: true })
+      .addTo(overlayGroup);
   }
   if (show("timeRings")) {
     s.ringTimes.forEach((sec, idx) => {
@@ -1688,7 +1707,7 @@ function renderAll() {
       const ringCol = idx % 2 === 0 ? "#4ade80" : "#a3e635";
       // Subtle dark halo for contrast over satellite imagery
       L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: "#000000", weight: 4, opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
-      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: ringCol, weight: 2.2, opacity: 0.95, dashArray: "7 5", fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: ringCol, weight: 2.2, opacity: 0.95 * getOp("timeRings", 1), dashArray: "7 5", fillOpacity: 0, interactive: false }).addTo(overlayGroup);
       // Label placed right along the incoming aircraft track
       const [lblLat, lblLon] = offsetLatLon(s.harp.lat, s.harp.lon, s.revHdg, rM);
       L.marker([lblLat, lblLon], {
@@ -1708,7 +1727,7 @@ function renderAll() {
   }
   if (show("hazards")) {
     const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
-    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, fillColor: color, fillOpacity: 0.14, interactive: false }).addTo(overlayGroup);
+    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, opacity: 0.8 * getOp("hazards", 1), fillColor: color, fillOpacity: 0.14 * getOp("hazards", 1), interactive: false }).addTo(overlayGroup);
     const shownHaz = [];
     const prio = { military: 0, power: 1, tower: 2, water: 3, wood: 4 };
     [...(s.routeHazards || [])].filter(h => h.kind !== "road").sort((a, b) => (prio[a.kind]-prio[b.kind]) || (a.distRoute - b.distRoute)).forEach(h => {
@@ -2506,19 +2525,35 @@ function buildReportText() {
   ].join("\n");
 }
 
-// Build Layer Toggles UI
+// Build Layer Toggles UI (with per-layer opacity sliders)
 document.getElementById("layer-toggles").innerHTML = LAYER_DEFS.map(([k, lbl, swatch]) => `
-  <label class="flex items-center gap-2 cursor-pointer py-1 px-1.5 rounded-lg bg-[#111923] border border-[#1d2b3a]">
-    <input type="checkbox" data-layer="${k}" checked class="accent-sky-400 shrink-0" />
-    <span class="shrink-0 flex items-center">${swatch}</span>
-    <span class="truncate text-[10.5px]">${lbl}</span>
-  </label>`).join("");
+  <div class="flex flex-col gap-1 py-1.5 px-2 rounded-lg bg-[#111923] border border-[#1d2b3a]">
+    <label class="flex items-center gap-2 cursor-pointer">
+      <input type="checkbox" data-layer="${k}" checked class="accent-sky-400 shrink-0" />
+      <span class="shrink-0 flex items-center">${swatch}</span>
+      <span class="truncate text-[10.5px] font-medium">${lbl}</span>
+    </label>
+    <div class="flex items-center gap-1.5 pl-5">
+      <input type="range" min="0.1" max="1" step="0.05" value="1" data-layer-opacity="${k}" class="w-full h-1 accent-sky-400 cursor-pointer" title="${lbl} opacity" />
+      <span data-layer-opacity-val="${k}" class="text-[9.5px] font-mono text-slate-400 w-7 text-right shrink-0">100%</span>
+    </div>
+  </div>`).join("");
 document.querySelectorAll("[data-layer]").forEach(chk => chk.addEventListener("change", () => {
   layerVis[chk.dataset.layer] = chk.checked; renderAll();
 }));
+document.querySelectorAll("[data-layer-opacity]").forEach(rng => rng.addEventListener("input", () => {
+  const k = rng.dataset.layerOpacity;
+  const v = parseFloat(rng.value);
+  layerOpacity[k] = isNaN(v) ? 1 : v;
+  const lbl = document.querySelector(`[data-layer-opacity-val="${k}"]`);
+  if (lbl) lbl.textContent = Math.round(layerOpacity[k] * 100) + "%";
+  renderAll();
+}));
 document.getElementById("btn-layers-all").addEventListener("click", () => {
-  LAYER_DEFS.forEach(([k]) => layerVis[k] = true);
+  LAYER_DEFS.forEach(([k]) => { layerVis[k] = true; layerOpacity[k] = 1; });
   document.querySelectorAll("[data-layer]").forEach(c => c.checked = true);
+  document.querySelectorAll("[data-layer-opacity]").forEach(r => r.value = "1");
+  document.querySelectorAll("[data-layer-opacity-val]").forEach(s => s.textContent = "100%");
   renderAll();
 });
 
