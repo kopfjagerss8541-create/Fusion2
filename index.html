@@ -556,7 +556,7 @@
   </div>
 
   <!-- Jumpmaster Aerial Lookdown Modal -->
-  <div id="aerial-modal" class="hidden fixed inset-0 z-[2000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
+  <div id="aerial-modal" class="hidden fixed inset-0 z-[9999] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
     <div class="w-full max-w-md rounded-2xl bg-[#111923] border border-[#243447] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
       <div class="flex items-center justify-between px-3 py-2 bg-[#0d141c] border-b border-[#243447]">
         <div class="min-w-0">
@@ -3525,7 +3525,12 @@ async function open3DTerrain() {
   // Airplane icon at the START of the 3D flight path
   if (s.flightPath && s.flightPath.length >= 2) {
     const startPt = s.flightPath[0];
-    const hdgDeg = Number(state.aircraft_heading_mag_deg) || 0;
+    const targetPt = s.harp ? [s.harp.lat, s.harp.lon] : s.flightPath[1];
+    const _dLon = (targetPt[1] - startPt[1]) * Math.PI / 180;
+    const _lat1 = startPt[0] * Math.PI / 180, _lat2 = targetPt[0] * Math.PI / 180;
+    const _y = Math.sin(_dLon) * Math.cos(_lat2);
+    const _x = Math.cos(_lat1) * Math.sin(_lat2) - Math.sin(_lat1) * Math.cos(_lat2) * Math.cos(_dLon);
+    const hdgDeg = (Math.atan2(_y, _x) * 180 / Math.PI + 360) % 360;
     if (!window._planeTex3D) {
       const cv = document.createElement("canvas"); cv.width = 64; cv.height = 64;
       const cx = cv.getContext("2d");
@@ -3546,6 +3551,7 @@ async function open3DTerrain() {
         image: window._planeTex3D,
         width: 30, height: 30,
         rotation: -Cesium.Math.toRadians(hdgDeg),
+        alignedAxis: Cesium.Cartesian3.UNIT_Z,
         disableDepthTestDistance: Number.POSITIVE_INFINITY
       },
       label: make3DLabel("AC START", { scale: 0.44, fillColor: Cesium.Color.LIME, oy: -20 })
@@ -3556,19 +3562,19 @@ async function open3DTerrain() {
   if (!window._cesiumAerialHandler && cesiumViewer) {
     window._cesiumAerialHandler = new Cesium.ScreenSpaceEventHandler(cesiumViewer.scene.canvas);
     window._cesiumAerialHandler.setInputAction((click) => {
-      if (typeof openAerialLookdown !== "function") return;
+      if (typeof openAerialView !== "function") return;
       const picked = cesiumViewer.scene.pick(click.position);
       if (Cesium.defined(picked) && picked.id && picked.id.properties && picked.id.properties.aerialLat) {
         const la = picked.id.properties.aerialLat.getValue();
         const lo = picked.id.properties.aerialLon.getValue();
         const lbl = picked.id.properties.aerialLabel ? picked.id.properties.aerialLabel.getValue() : "3D Point";
-        openAerialLookdown(la, lo, lbl);
+        openAerialView({ title: lbl, badge: "3D POINT", lat: la, lon: lo });
         return;
       }
       const cart = cesiumViewer.camera.pickEllipsoid(click.position, cesiumViewer.scene.globe.ellipsoid);
       if (cart) {
         const c = Cesium.Cartographic.fromCartesian(cart);
-        openAerialLookdown(Cesium.Math.toDegrees(c.latitude), Cesium.Math.toDegrees(c.longitude), "3D Ground Point");
+        openAerialView({ title: "3D Ground Point", badge: "TERRAIN", lat: Cesium.Math.toDegrees(c.latitude), lon: Cesium.Math.toDegrees(c.longitude) });
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
   }
