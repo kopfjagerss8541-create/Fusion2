@@ -665,9 +665,10 @@ function applyGroupOp(group, k) {
   group.eachLayer(l => {
     if (l.setStyle) {
       const o = l.options || {};
-      const st = { opacity: op };
-      const hasFill = o.fill !== false && (typeof o.fillOpacity === "number" ? o.fillOpacity > 0 : (l instanceof L.Polygon || l instanceof L.Circle));
-      if (hasFill) st.fillOpacity = op;
+      if (o._baseOp === undefined) o._baseOp = (typeof o.opacity === "number" ? o.opacity : 0.9);
+      if (o._baseFillOp === undefined) o._baseFillOp = (typeof o.fillOpacity === "number" ? o.fillOpacity : 0);
+      const st = { opacity: o._baseOp * op };
+      if (o.fill !== false && o._baseFillOp > 0) st.fillOpacity = o._baseFillOp * op;
       l.setStyle(st);
     }
     if (l.setOpacity) {
@@ -679,37 +680,76 @@ function applyGroupOp(group, k) {
 // Unified 360-degree physics-based canopy glide envelope (shared by 2D & 3D)
 // Computes reachable ground footprint from OP accounting for altitude AGL, best glide ratio,
 // safety factor margin, canopy airspeed, and integrated winds-aloft drift vector.
+// Physics-based asymmetric wind-shifted glide polar around DIP (used for Best/Min Glide Rings)
+function computeGlidePolar(s, glideRatio) {
+  const altM = Math.max(50, (Number(state.open_alt_ft_agl) || 1000) * 0.3048);
+  const openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
+  const sfM = Math.max(0, Number(state.canopy_safety_factor_kft) || 0) * openK * 15;
+  const vAirKt = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
+  const rStill = Math.min(25000, Math.max(200, altM * Math.max(0.5, glideRatio) - sfM));
+  // OP -> DIP downwind axis
+  const _dxE = (s.dip.lon - s.op.lon) * 111320 * Math.cos(rad((s.op.lat + s.dip.lat) * 0.5));
+  const _dyN = (s.dip.lat - s.op.lat) * 111320;
+  const [downDir, driftM] = brgDistFromVec(_dxE, _dyN);
+  const windRatio = rStill > 0 ? Math.min(1.2, driftM / rStill) : 0;
+  const pts = [];
+  const steps = 48;
+  for (let i = 0; i <= steps; i++) {
+    const ang = (i / steps) * 360;
+    const cosD = Math.cos(rad(ang - downDir)); // +1 downwind, -1 upwind
+    // Elongated downwind, narrowed crosswind (crab), reduced upwind penetration
+    const crab = 1 - 0.14 * Math.min(1, windRatio) * (1 - cosD * cosD);
+    const r = Math.max(120, rStill * crab + 0.45 * driftM * cosD * Math.min(1, 22 / vAirKt));
+    pts.push(offsetLatLon(s.dip.lat, s.dip.lon, ang, Math.min(25000, r)));
+  }
+  return pts;
+}
+
+// Realistic curved Wind Cone corridor following HARP -> OP -> cdPath -> DIP
 function computeCanopyEnvelope(s) {
   const openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
   const gBest = Math.max(1.5, Number(state.glide_ratio_best) || 3.5);
   const gMin = Math.max(1.0, Number(state.glide_ratio_min) || 2.0);
   const vAirKt = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
-  const sfM = Math.max(0, Number(state.canopy_safety_factor_kft) || 0) * openK * 15;
-  // Exact DIP -> OP bearing and distance (true upwind wind-drift corridor)
-  const _dxE = (s.op.lon - s.dip.lon) * 111320 * Math.cos(rad((s.op.lat + s.dip.lat) * 0.5));
-  const _dyN = (s.op.lat - s.dip.lat) * 111320;
-  const [coneDir, actualDistM] = brgDistFromVec(_dxE, _dyN);
-  const coneLen = Math.max(250, (actualDistM || Number(s.cdDriftM) || 0) * 1.15 + sfM);
-  // Half-angle spread driven by canopy glide variance & forward airspeed
-  const spreadDeg = Math.max(10, Math.min(35, Math.round(Math.atan2((gBest - gMin) * 0.9 + 0.9, Math.max(2, vAirKt / 7)) * 180 / Math.PI)));
-  // Fan wedge anchored at DIP (apex) opening upwind toward OP
-  const pts = [[s.dip.lat, s.dip.lon]];
-  const arcSteps = 18;
-  for (let i = 0; i <= arcSteps; i++) {
-    const ang = (coneDir - spreadDeg + (2 * spreadDeg * i) / arcSteps + 360) % 360;
-    pts.push(offsetLatLon(s.dip.lat, s.dip.lon, ang, coneLen));
+  const sfM = Math.max(0, Number(state.canopy_safety_factor_kft) || 0) * openK * 22;
+  // Build centerline spine from HARP -> OP -> canopy path waypoints -> DIP
+  const spine = [];
+  if (s.harp) spine.push([s.harp.lat, s.harp.lon]);
+  if (Array.isArray(s.cdPath) && s.cdPath.length >= 2) {
+    s.cdPath.forEach(p => { if (Array.isArray(p) && p.length >= 2) spine.push([p[0], p[1]]); });
+  } else {
+    if (s.op) spine.push([s.op.lat, s.op.lon]);
+    spine.push([s.dip.lat, s.dip.lon]);
   }
-  const maxPt = offsetLatLon(s.dip.lat, s.dip.lon, coneDir, coneLen);
+  const n = spine.length;
+  const baseHalfW = Math.max(250, ((gBest - gMin) * 140 + sfM) * (22 / Math.max(12, vAirKt)));
+  const left = [];
+  const right = [];
+  for (let i = 0; i < n; i++) {
+    const p = spine[i];
+    const pPrev = spine[Math.max(0, i - 1)];
+    const pNext = spine[Math.min(n - 1, i + 1)];
+    const dE = (pNext[1] - pPrev[1]) * 111320 * Math.cos(rad(p[0]));
+    const dN = (pNext[0] - pPrev[0]) * 111320;
+    const [brg] = brgDistFromVec(dE, dN);
+    // Taper smoothly from wide dispersion mouth at HARP/OP down to tight apex at DIP
+    const frac = n > 1 ? i / (n - 1) : 1;
+    const halfW = Math.max(35, baseHalfW * Math.pow(1 - frac, 0.72) + 35);
+    left.push(offsetLatLon(p[0], p[1], (brg - 90 + 360) % 360, halfW));
+    right.push(offsetLatLon(p[0], p[1], (brg + 90) % 360, halfW));
+  }
+  const pts = left.concat(right.reverse());
   return {
     pts,
+    spine,
     center: [s.dip.lat, s.dip.lon],
-    maxPt,
-    rStillM: coneLen,
-    driftM: actualDistM || Number(s.cdDriftM) || 0,
-    driftDir: coneDir,
-    spreadDeg,
-    upwindReachM: coneLen,
-    downwindReachM: actualDistM || Number(s.cdDriftM) || 0,
+    maxPt: spine[0],
+    rStillM: baseHalfW,
+    driftM: Number(s.cdDriftM) || 0,
+    driftDir: Number(s.cdDir) || 0,
+    spreadDeg: Math.round(Math.min(35, Math.max(10, (gBest - gMin) * 8))),
+    upwindReachM: baseHalfW,
+    downwindReachM: Number(s.cdDriftM) || 0,
     vAir: vAirKt,
     gBest,
     gMin
@@ -1721,8 +1761,8 @@ function renderAll() {
   let _curLK = null;
   const _targetLG = () => (_curLK ? _getLG(_curLK) : overlayGroup);
   if (show("glideRings")) { _curLK = "glideRings";
-    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", fillOpacity: 0.04, interactive: false }).addTo(_targetLG());
-    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", fillOpacity: 0.05, interactive: false }).addTo(_targetLG());
+    L.polygon(computeGlidePolar(s, Number(state.glide_ratio_best) || 3.5), { color: "#22c55e", weight: 1.8, opacity: 0.9, dashArray: "6 5", fillColor: "#22c55e", fillOpacity: 0.05, interactive: false }).addTo(_targetLG());
+    L.polygon(computeGlidePolar(s, Number(state.glide_ratio_min) || 2.0), { color: "#f59e0b", weight: 1.6, opacity: 0.9, dashArray: "4 4", fillColor: "#f59e0b", fillOpacity: 0.06, interactive: false }).addTo(_targetLG());
   }
   if (show("zeroWind")) { _curLK = "zeroWind";
     L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.zeroWindM), color: "#38bdf8", weight: 1, opacity: 0.4, fillOpacity: 0.02, interactive: false }).addTo(_targetLG());
@@ -1745,7 +1785,7 @@ function renderAll() {
   if (show("windCone")) { _curLK = "windCone";
     const _env = computeCanopyEnvelope(s);
     const _wcOp = getOp("windCone", 1);
-    L.polygon(_env.pts, { color: "#f59e0b", weight: 2, opacity: _wcOp, fillColor: "#f59e0b", fillOpacity: _wcOp, interactive: true })
+    L.polygon(_env.pts, { color: "#f59e0b", weight: 1.8, opacity: 0.85, fillColor: "#f59e0b", fillOpacity: 0.18, interactive: true })
       .bindTooltip(`Wind Cone (DIP → OP): ±${_env.spreadDeg}° · ${(_env.rStillM/1000).toFixed(2)} km<br>Drift Axis: ${Math.round(_env.driftDir)}° · V=${_env.vAir}kt · G=${_env.gMin}-${_env.gBest}:1`, { sticky: true })
       .addTo(_targetLG());
   }
@@ -3557,9 +3597,9 @@ async function open3DTerrain() {
       cesiumViewer.entities.add({
         polygon: {
           hierarchy: Cesium.Cartesian3.fromDegreesArrayHeights(_gndCoords),
-          material: Cesium.Color.ORANGE.withAlpha(_wcOp),
+          material: Cesium.Color.ORANGE.withAlpha(0.20 * _wcOp),
           outline: true,
-          outlineColor: Cesium.Color.ORANGE.withAlpha(Math.min(1, _wcOp))
+          outlineColor: Cesium.Color.ORANGE.withAlpha(0.85 * _wcOp)
         }
       });
       // Volumetric 3D Aerial Funnel from OP directly down to the EXACT ground envelope vertices
