@@ -659,6 +659,22 @@ function getOp(k, fallback = 1) {
   const v = layerOpacity && typeof layerOpacity[k] === "number" ? layerOpacity[k] : fallback;
   return Math.max(0.05, Math.min(1, v));
 }
+function applyGroupOp(group, k) {
+  const op = getOp(k, 1);
+  if (!group || !group.eachLayer) return;
+  group.eachLayer(l => {
+    if (l.setStyle) {
+      const o = l.options || {};
+      const st = { opacity: op };
+      const hasFill = o.fill !== false && (typeof o.fillOpacity === "number" ? o.fillOpacity > 0 : (l instanceof L.Polygon || l instanceof L.Circle));
+      if (hasFill) st.fillOpacity = op;
+      l.setStyle(st);
+    }
+    if (l.setOpacity) {
+      l.setOpacity(op);
+    }
+  });
+}
 let state = loadState();
 let lastSolution = null;
 let units = "MET"; // MET or IMP
@@ -1660,14 +1676,18 @@ function renderAll() {
 
   const show = (k) => layerVis[k] && !(cleanMode && !["refs","flightPath","ffPath","cdPath"].includes(k));
 
-  if (show("glideRings")) {
-    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", fillOpacity: 0.04, interactive: false }).addTo(overlayGroup);
-    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", fillOpacity: 0.05, interactive: false }).addTo(overlayGroup);
+  const _layerGroups = {};
+  const _getLG = (k) => { if (!_layerGroups[k]) _layerGroups[k] = L.layerGroup().addTo(overlayGroup); return _layerGroups[k]; };
+  let _curLK = null;
+  const _targetLG = () => (_curLK ? _getLG(_curLK) : overlayGroup);
+  if (show("glideRings")) { _curLK = "glideRings";
+    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", fillOpacity: 0.04, interactive: false }).addTo(_targetLG());
+    L.circle([s.dip.lat, s.dip.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", fillOpacity: 0.05, interactive: false }).addTo(_targetLG());
   }
-  if (show("zeroWind")) {
-    L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.zeroWindM), color: "#38bdf8", weight: 1, opacity: 0.4, fillOpacity: 0.02, interactive: false }).addTo(overlayGroup);
-    if (s.glideBestM > 0) L.circle([s.op.lat, s.op.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
-    if (s.glideMinM > 0) L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", opacity: 0.5, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+  if (show("zeroWind")) { _curLK = "zeroWind";
+    L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.zeroWindM), color: "#38bdf8", weight: 1, opacity: 0.4, fillOpacity: 0.02, interactive: false }).addTo(_targetLG());
+    if (s.glideBestM > 0) L.circle([s.op.lat, s.op.lon], { radius: Math.min(25000, s.glideBestM), color: "#22c55e", weight: 1, dashArray: "5 5", opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(_targetLG());
+    if (s.glideMinM > 0) L.circle([s.op.lat, s.op.lon], { radius: Math.min(20000, s.glideMinM), color: "#f59e0b", weight: 1, dashArray: "3 4", opacity: 0.5, fillOpacity: 0, interactive: false }).addTo(_targetLG());
     if (s.landingEllipse) {
       const e = s.landingEllipse, pts = [];
       const bRad = rad(e.bearingDeg);
@@ -1679,10 +1699,10 @@ function renderAll() {
         const north = dx * Math.cos(bRad) - dy * Math.sin(bRad);
         pts.push([e.lat + north / 111320, e.lon + east / (111320 * Math.cos(rad(e.lat)))]);
       }
-      L.polygon(pts, { color: "#f43f5e", weight: 1.8, dashArray: "4 3", fillColor: "#f43f5e", fillOpacity: 0.14, interactive: false }).addTo(overlayGroup);
+      L.polygon(pts, { color: "#f43f5e", weight: 1.8, dashArray: "4 3", fillColor: "#f43f5e", fillOpacity: 0.14, interactive: false }).addTo(_targetLG());
     }
   }
-  if (show("windCone") && s.cdDriftM > 0) {
+  if (show("windCone") && s.cdDriftM > 0) { _curLK = "windCone";
     const _openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
     const _sfM = (Number(state.canopy_safety_factor_kft) || 0) * _openK * 15;
     const _vAir = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
@@ -1697,17 +1717,17 @@ function renderAll() {
       const _ang = (s.cdDir - _spreadDeg + (2 * _spreadDeg * i) / _steps + 360) % 360;
       _fanPts.push(offsetLatLon(s.dip.lat, s.dip.lon, _ang, _coneLen));
     }
-    L.polygon(_fanPts, { color: "#f59e0b", weight: 1.5, opacity: 0.85 * _wcOp, fillColor: "#f59e0b", fillOpacity: 0.14 * _wcOp, interactive: true })
+    L.polygon(_fanPts, { color: "#f59e0b", weight: 1.5, opacity: _wcOp, fillColor: "#f59e0b", fillOpacity: _wcOp, interactive: true })
       .bindTooltip(`Wind Cone: ±${_spreadDeg}° · ${( _coneLen / 1000 ).toFixed(2)} km (V=${_vAir}kt, G=${_gMin}-${_gBest}:1)`, { sticky: true })
-      .addTo(overlayGroup);
+      .addTo(_targetLG());
   }
-  if (show("timeRings")) {
+  if (show("timeRings")) { _curLK = "timeRings";
     s.ringTimes.forEach((sec, idx) => {
       const rM = s.tasMps * sec;
       const ringCol = idx % 2 === 0 ? "#4ade80" : "#a3e635";
       // Subtle dark halo for contrast over satellite imagery
-      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: "#000000", weight: 4, opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(overlayGroup);
-      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: ringCol, weight: 2.2, opacity: 0.95 * getOp("timeRings", 1), dashArray: "7 5", fillOpacity: 0, interactive: false }).addTo(overlayGroup);
+      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: "#000000", weight: 4, opacity: 0.45, fillOpacity: 0, interactive: false }).addTo(_targetLG());
+      L.circle([s.harp.lat, s.harp.lon], { radius: rM, color: ringCol, weight: 2.2, opacity: 0.95 * getOp("timeRings", 1), dashArray: "7 5", fillOpacity: 0, interactive: false }).addTo(_targetLG());
       // Label placed right along the incoming aircraft track
       const [lblLat, lblLon] = offsetLatLon(s.harp.lat, s.harp.lon, s.revHdg, rM);
       L.marker([lblLat, lblLon], {
@@ -1722,12 +1742,12 @@ function renderAll() {
         badge: `-${sec} SEC`,
         lat: lblLat, lon: lblLon,
         detailsHtml: `<div><strong>${sec} seconds</strong> prior to HARP at <strong>${state.aircraft_true_airspeed_kt} kt</strong> (${fmtDist(rM)} upwind along track).</div><div>Use this visual ground checkpoint to verify run-in alignment.</div>`
-      })).addTo(overlayGroup);
+      })).addTo(_targetLG());
     });
   }
-  if (show("hazards")) {
+  if (show("hazards")) { _curLK = "hazards";
     const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
-    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, opacity: 0.8 * getOp("hazards", 1), fillColor: color, fillOpacity: 0.14 * getOp("hazards", 1), interactive: false }).addTo(overlayGroup);
+    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, opacity: getOp("hazards", 1), fillColor: color, fillOpacity: getOp("hazards", 1), interactive: false }).addTo(_targetLG());
     const shownHaz = [];
     const prio = { military: 0, power: 1, tower: 2, water: 3, wood: 4 };
     [...(s.routeHazards || [])].filter(h => h.kind !== "road").sort((a, b) => (prio[a.kind]-prio[b.kind]) || (a.distRoute - b.distRoute)).forEach(h => {
@@ -1744,7 +1764,7 @@ function renderAll() {
           html: `<div style="background:rgba(11,17,23,0.9);border:1.5px solid ${hCol};color:#fff;border-radius:5px;padding:1px 4px;font-size:9px;font-weight:700;white-space:nowrap;">${sym} ${h.label}</div>`,
           iconSize: [70, 16], iconAnchor: [35, 8]
         })
-      }).on("click", () => openAerialView({ title: h.label, badge: h.kind.toUpperCase(), lat: h.lat, lon: h.lon, detailsHtml: `<div><strong>Type:</strong> ${h.kind} · <strong>Dist from path:</strong> ${fmtShort(h.distRoute)}</div><div>Verify clearance and surrounding obstacles on aerial view.</div>` })).addTo(overlayGroup);
+      }).on("click", () => openAerialView({ title: h.label, badge: h.kind.toUpperCase(), lat: h.lat, lon: h.lon, detailsHtml: `<div><strong>Type:</strong> ${h.kind} · <strong>Dist from path:</strong> ${fmtShort(h.distRoute)}</div><div>Verify clearance and surrounding obstacles on aerial view.</div>` })).addTo(_targetLG());
     });
   }
   // Custom Tactical Threat Rings (AAA / SAM / MANPADS / Radar / No-Go Zone)
@@ -1755,7 +1775,7 @@ function renderAll() {
       L.circle([th.lat, th.lon], {
         radius: rM, color: col, weight: 2, dashArray: "6 5",
         fillColor: col, fillOpacity: 0.14, interactive: false
-      }).addTo(overlayGroup);
+      }).addTo(_targetLG());
       L.marker([th.lat, th.lon], {
         icon: L.divIcon({
           className: "",
@@ -1765,11 +1785,11 @@ function renderAll() {
       }).on("click", () => openAerialView({
         title: `${th.type} — ${th.name}`, badge: "THREAT", lat: th.lat, lon: th.lon,
         detailsHtml: `<div><strong>Radius:</strong> ${fmtShort(rM)} · <strong>Ceiling:</strong> ${th.ceil_ft || 5000} ft AGL</div><div>Verify standoff clearance and alternate routes.</div>`
-      })).addTo(overlayGroup);
+      })).addTo(_targetLG());
     });
   }
-  if (show("flightPath")) { L.polyline(s.flightPath, { color: "#000000", weight: 5.5, opacity: 0.45 }).addTo(overlayGroup); L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "9 6" }).addTo(overlayGroup); }
-  if (show("flightPath") && s.flightPath && s.flightPath.length >= 2) {
+  if (show("flightPath")) { _curLK = "flightPath"; L.polyline(s.flightPath, { color: "#000000", weight: 5.5, opacity: 0.45 }).addTo(_targetLG()); L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "9 6" }).addTo(_targetLG()); }
+  if (show("flightPath") && s.flightPath && s.flightPath.length >= 2) { _curLK = "flightPath";
     const _st = s.flightPath[0], _tg = [s.harp.lat, s.harp.lon];
     const _dLo = (_tg[1] - _st[1]) * Math.PI / 180, _l1 = _st[0] * Math.PI / 180, _l2 = _tg[0] * Math.PI / 180;
     const _brg = (Math.atan2(Math.sin(_dLo)*Math.cos(_l2), Math.cos(_l1)*Math.sin(_l2)-Math.sin(_l1)*Math.cos(_l2)*Math.cos(_dLo)) * 180 / Math.PI + 360) % 360;
@@ -1783,16 +1803,16 @@ function renderAll() {
         const magVar = Number(state.magnetic_variation_deg) || 0;
         state.aircraft_heading_mag_deg = Math.round(((trueBrg - magVar) % 360 + 360) % 360 * 10) / 10;
         saveState(); syncInputs(); renderAll();
-      }).addTo(overlayGroup);
+      }).addTo(_targetLG());
   }
-  if (show("ffPath")) L.polyline(s.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(overlayGroup);
-  if (show("cdPath")) L.polyline(s.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(overlayGroup);
-  if (show("refs")) {
-    L.marker([s.op.lat, s.op.lon], { icon: makeLabel("OP", "#d97706") }).on("click", () => openAerialView({ title: "OP — Opening Point", badge: "OP", lat: s.op.lat, lon: s.op.lon, detailsHtml: `<div>Canopy Drift: <strong>${fmtDist(s.cdDriftM)} @ ${Math.round(s.cdDir)}°</strong> · Open Alt: <strong>${state.open_alt_ft_agl} ft AGL</strong></div>` })).addTo(overlayGroup);
-    L.marker([s.prp.lat, s.prp.lon], { icon: makeLabel("PRP", "#0284c7") }).on("click", () => openAerialView({ title: "PRP — Parachute Release Point", badge: "PRP", lat: s.prp.lat, lon: s.prp.lon, detailsHtml: `<div>Freefall Drift: <strong>${fmtDist(s.ffDriftM)} @ ${Math.round(s.ffDir)}°</strong> · Exit Alt: <strong>${state.exit_alt_ft_agl} ft AGL</strong></div>` })).addTo(overlayGroup);
-    L.marker([s.harp.lat, s.harp.lon], { draggable: true, icon: makeLabel("HARP", "#16a34a") }).on("dragend", (ev) => { const p = ev.target.getLatLng(); state.manual_harp = { lat: p.lat, lon: p.lng }; saveState(); renderAll(); }).on("click", () => openAerialView({ title: "HARP — High-Altitude Release (Draggable)", badge: "HARP", lat: s.harp.lat, lon: s.harp.lon, detailsHtml: `<div>Total Forward Throw: <strong>${fmtShort(s.totalThrow)}</strong> (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})</div>` })).addTo(overlayGroup);
+  if (show("ffPath")) { _curLK = "ffPath"; L.polyline(s.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(_targetLG()); }
+  if (show("cdPath")) { _curLK = "cdPath"; L.polyline(s.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(_targetLG()); }
+  if (show("refs")) { _curLK = "refs";
+    L.marker([s.op.lat, s.op.lon], { icon: makeLabel("OP", "#d97706") }).on("click", () => openAerialView({ title: "OP — Opening Point", badge: "OP", lat: s.op.lat, lon: s.op.lon, detailsHtml: `<div>Canopy Drift: <strong>${fmtDist(s.cdDriftM)} @ ${Math.round(s.cdDir)}°</strong> · Open Alt: <strong>${state.open_alt_ft_agl} ft AGL</strong></div>` })).addTo(_targetLG());
+    L.marker([s.prp.lat, s.prp.lon], { icon: makeLabel("PRP", "#0284c7") }).on("click", () => openAerialView({ title: "PRP — Parachute Release Point", badge: "PRP", lat: s.prp.lat, lon: s.prp.lon, detailsHtml: `<div>Freefall Drift: <strong>${fmtDist(s.ffDriftM)} @ ${Math.round(s.ffDir)}°</strong> · Exit Alt: <strong>${state.exit_alt_ft_agl} ft AGL</strong></div>` })).addTo(_targetLG());
+    L.marker([s.harp.lat, s.harp.lon], { draggable: true, icon: makeLabel("HARP", "#16a34a") }).on("dragend", (ev) => { const p = ev.target.getLatLng(); state.manual_harp = { lat: p.lat, lon: p.lng }; saveState(); renderAll(); }).on("click", () => openAerialView({ title: "HARP — High-Altitude Release (Draggable)", badge: "HARP", lat: s.harp.lat, lon: s.harp.lon, detailsHtml: `<div>Total Forward Throw: <strong>${fmtShort(s.totalThrow)}</strong> (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})</div>` })).addTo(_targetLG());
   }
-  if (show("windVectors")) {
+  if (show("windVectors")) { _curLK = "windVectors";
     const openAlt = Math.max(100, Number(state.open_alt_ft_agl) || 1000);
     const coneLen = Math.max(400, s.cdDriftM);
     // Filter to canopy layers (<= opening altitude) so vectors reflect what jumpers encounter inside the wind cone
@@ -1816,8 +1836,8 @@ function renderAll() {
       const maxArrowM = Math.max(220, coneLen * 0.28);
       const lenM = Math.max(160, Math.min(maxArrowM, w.speed_kt * 45));
       const [tipLat, tipLon] = offsetLatLon(oLat, oLon, pushDeg, lenM);
-      L.polyline([[oLat, oLon], [tipLat, tipLon]], { color: "#22d3ee", weight: 2.5, opacity: 0.92 }).addTo(overlayGroup);
-      L.circleMarker([tipLat, tipLon], { radius: 3, color: "#0b1117", weight: 1, fillColor: "#22d3ee", fillOpacity: 1 }).addTo(overlayGroup);
+      L.polyline([[oLat, oLon], [tipLat, tipLon]], { color: "#22d3ee", weight: 2.5, opacity: 0.92 }).addTo(_targetLG());
+      L.circleMarker([tipLat, tipLon], { radius: 3, color: "#0b1117", weight: 1, fillColor: "#22d3ee", fillOpacity: 1 }).addTo(_targetLG());
       const altLbl = w.alt_ft_agl >= 1000 ? `${(w.alt_ft_agl/1000).toFixed(w.alt_ft_agl%1000===0?0:1)}k` : `${Math.round(w.alt_ft_agl)}`;
       L.marker([oLat, oLon], {
         interactive: false,
@@ -1826,7 +1846,7 @@ function renderAll() {
           html: `<div style="background:rgba(8,47,73,0.92);color:#67e8f9;border:1px solid #22d3ee;border-radius:4px;padding:0px 4px;font-size:9px;font-weight:700;font-family:monospace;white-space:nowrap;">${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt</div>`,
           iconSize: [74, 15], iconAnchor: [37, 7]
         })
-      }).addTo(overlayGroup);
+      }).addTo(_targetLG());
     });
   }
   // Canopy Landing Pattern relative to surface wind (lowest wind layer)
@@ -1872,7 +1892,7 @@ function renderAll() {
           html: `<div style="background:rgba(15,23,42,0.92);border:1px solid ${col};color:${col};border-radius:4px;padding:0px 4px;font-size:8px;font-weight:800;white-space:nowrap;letter-spacing:0.03em;">${txt}</div>`,
           iconSize: [58, 14], iconAnchor: [29, 7]
         })
-      }).addTo(overlayGroup);
+      }).addTo(_targetLG());
     };
 
     const altDW = Math.round(Number(state.lp_alt_dw_ft) || 1000);
@@ -1884,18 +1904,18 @@ function renderAll() {
         detailsHtml: `<div>${detail}</div><div>Surface Wind: <strong>${Math.round(intoWind)}° / ${Math.round(sWind.speed_kt || 0)} kt</strong></div>`
       });
       L.circleMarker(pt, { radius: 5, color: "#0b1117", weight: 1.5, fillColor: col, fillOpacity: 1 })
-        .on("click", openTurn).addTo(overlayGroup);
+        .on("click", openTurn).addTo(_targetLG());
       L.marker(pt, {
         icon: L.divIcon({
           className: "",
           html: `<div style="background:rgba(15,23,42,0.94);border:1px solid ${col};color:#fff;border-radius:4px;padding:0px 4px;font-size:8px;font-weight:800;font-family:monospace;white-space:nowrap;transform:translateY(-13px);cursor:pointer;">${txt}</div>`,
           iconSize: [52, 14], iconAnchor: [26, 7]
         })
-      }).on("click", openTurn).addTo(overlayGroup);
+      }).on("click", openTurn).addTo(_targetLG());
     };
 
     if (lpMode === "straight_in") {
-      L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#e879f9", weight: 3.5, opacity: 0.95 }).addTo(overlayGroup);
+      L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#e879f9", weight: 3.5, opacity: 0.95 }).addTo(_targetLG());
       turnPin(finalStart, `${altFinal} ft`, "#f0abfc", "Straight-In Final Entry", "FINAL", `Alt: <strong>${altFinal} ft AGL</strong> · Final Leg: <strong>${fmtShort(finalStartDist)}</strong>`);
       legLabel(finalStart, [s.dip.lat, s.dip.lon], `FINAL ${fmtShort(finalStartDist)}`, "#f0abfc");
     } else {
@@ -1907,9 +1927,9 @@ function renderAll() {
       const dwStart = offsetLatLon(baseStart[0], baseStart[1], intoWind, downwindLenM);
       const turnTag = isRight ? "R" : (lpMode === "mod_rect" ? "MOD" : "L");
 
-      L.polyline([dwStart, baseStart], { color: "#c084fc", weight: 3, dashArray: "6 5", opacity: 0.92 }).addTo(overlayGroup);
-      L.polyline([baseStart, finalStart], { color: "#d946ef", weight: 3, dashArray: "4 4", opacity: 0.92 }).addTo(overlayGroup);
-      L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#f0abfc", weight: 3.8, opacity: 0.98 }).addTo(overlayGroup);
+      L.polyline([dwStart, baseStart], { color: "#c084fc", weight: 3, dashArray: "6 5", opacity: 0.92 }).addTo(_targetLG());
+      L.polyline([baseStart, finalStart], { color: "#d946ef", weight: 3, dashArray: "4 4", opacity: 0.92 }).addTo(_targetLG());
+      L.polyline([finalStart, [s.dip.lat, s.dip.lon]], { color: "#f0abfc", weight: 3.8, opacity: 0.98 }).addTo(_targetLG());
 
       turnPin(dwStart, `${altDW} ft`, "#c084fc", `Downwind Entry (${turnTag})`, "DW", `Alt: <strong>${altDW} ft AGL</strong> · Downwind Leg: <strong>${fmtShort(downwindLenM)}</strong>`);
       turnPin(baseStart, `${altBase} ft`, "#e879f9", `Base Turn (${turnTag})`, "BASE", `Alt: <strong>${altBase} ft AGL</strong> · Base Leg: <strong>${fmtShort(baseLenM)}</strong>`);
@@ -1920,15 +1940,15 @@ function renderAll() {
       legLabel(finalStart, [s.dip.lat, s.dip.lon], `FINAL ${fmtShort(finalStartDist)}`, "#f0abfc");
     }
   }
-  if (show("sticks")) {
-    s.sticks.forEach(st => L.circleMarker([st.lat, st.lon], { radius: 4, color: "#fff", weight: 1, fillColor: "#a855f7", fillOpacity: 0.9 }).bindTooltip(st.label).addTo(overlayGroup));
+  if (show("sticks")) { _curLK = "sticks";
+    s.sticks.forEach(st => L.circleMarker([st.lat, st.lon], { radius: 4, color: "#fff", weight: 1, fillColor: "#a855f7", fillOpacity: 0.9 }).bindTooltip(st.label).addTo(_targetLG()));
   }
-  if (show("alternates")) {
+  if (show("alternates")) { _curLK = "alternates";
     s.alternates.forEach(a => {
       const col = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#14b8a6" : a.grade === "UNSCANNED" ? "#64748b" : "#f59e0b";
       L.marker([a.lat, a.lon], {
         icon: L.divIcon({ className: "", html: `<div class="alt-diamond" style="background:${col};cursor:pointer;"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] })
-      }).on("click", () => openAerialView({ title: `${a.label} (${a.score}% ${a.grade})`, badge: a.grade, lat: a.lat, lon: a.lon, detailsHtml: `<div><strong>Slope:</strong> ${a.slope}° · <strong>Elev:</strong> ${a.elev} m</div><div><strong>Ground:</strong> ${a.composition}</div><div><strong>Veg:</strong> ${a.vegetation} · <strong>Check:</strong> ${a.hazardNote}</div>` })).bindTooltip(`<div style="font-size:10px;line-height:1.35;max-width:190px;white-space:normal;"><strong>${a.label}: ${a.score}% (${a.grade})</strong><br/>Slope: ${a.slope}° · Elev: ${a.elev}m<br/>Ground: ${a.composition}<br/>Veg: ${a.vegetation}<br/>Check: ${a.hazardNote}</div>`).addTo(overlayGroup);
+      }).on("click", () => openAerialView({ title: `${a.label} (${a.score}% ${a.grade})`, badge: a.grade, lat: a.lat, lon: a.lon, detailsHtml: `<div><strong>Slope:</strong> ${a.slope}° · <strong>Elev:</strong> ${a.elev} m</div><div><strong>Ground:</strong> ${a.composition}</div><div><strong>Veg:</strong> ${a.vegetation} · <strong>Check:</strong> ${a.hazardNote}</div>` })).bindTooltip(`<div style="font-size:10px;line-height:1.35;max-width:190px;white-space:normal;"><strong>${a.label}: ${a.score}% (${a.grade})</strong><br/>Slope: ${a.slope}° · Elev: ${a.elev}m<br/>Ground: ${a.composition}<br/>Veg: ${a.vegetation}<br/>Check: ${a.hazardNote}</div>`).addTo(_targetLG());
       L.marker([a.lat, a.lon], {
         interactive: false,
         icon: L.divIcon({
@@ -1936,11 +1956,11 @@ function renderAll() {
           html: `<div style="background:rgba(11,17,23,0.92);border:1px solid ${col};color:${col};border-radius:4px;padding:0px 4px;font-size:8.5px;font-weight:800;white-space:nowrap;transform:translateY(-15px);">${a.label} ${a.grade==="AVOID"?"✕":a.grade==="UNSCANNED"?"?":`${a.score}%`}</div>`,
           iconSize: [58, 14], iconAnchor: [29, 7]
         })
-      }).addTo(overlayGroup);
+      }).addTo(_targetLG());
     });
   }
-  if (show("route") && s.routeWps.length) {
-    L.polyline(s.routeWps.map(w => [w.lat, w.lon]), { color: "#c084fc", weight: 2.5, dashArray: "5 5" }).addTo(overlayGroup);
+  if (show("route") && s.routeWps.length) { _curLK = "route";
+    L.polyline(s.routeWps.map(w => [w.lat, w.lon]), { color: "#c084fc", weight: 2.5, dashArray: "5 5" }).addTo(_targetLG());
     if (s.routeWps.length >= 2) {
       const corrW = 400; // 400m half-width corridor
       const leftPts = [], rightPts = [];
@@ -1950,10 +1970,12 @@ function renderAll() {
         leftPts.push(offsetLatLon(s.routeWps[i].lat, s.routeWps[i].lon, (brg - 90 + 360) % 360, corrW));
         rightPts.unshift(offsetLatLon(s.routeWps[i].lat, s.routeWps[i].lon, (brg + 90) % 360, corrW));
       }
-      L.polygon([...leftPts, ...rightPts], { color: "#a855f7", weight: 1, fillColor: "#a855f7", fillOpacity: 0.12, interactive: false }).addTo(overlayGroup);
+      L.polygon([...leftPts, ...rightPts], { color: "#a855f7", weight: 1, fillColor: "#a855f7", fillOpacity: 0.12, interactive: false }).addTo(_targetLG());
     }
-    s.routeWps.forEach(w => L.marker([w.lat, w.lon], { icon: makeLabel(w.label, "#7e22ce") }).addTo(overlayGroup));
+    s.routeWps.forEach(w => L.marker([w.lat, w.lon], { icon: makeLabel(w.label, "#7e22ce") }).addTo(_targetLG()));
   }
+  Object.keys(_layerGroups).forEach(k => applyGroupOp(_layerGroups[k], k));
+
 
   drawGrid(s.dip.lat, s.dip.lon);
 
@@ -3503,7 +3525,7 @@ async function open3DTerrain() {
             leftPt[1], leftPt[0], groundM + 2,
             rightPt[1], rightPt[0], groundM + 2
           ]),
-          material: Cesium.Color.ORANGE.withAlpha(0.24 * getOp('windCone', 1)),
+          material: Cesium.Color.ORANGE.withAlpha(getOp('windCone', 1)),
           outline: true, outlineColor: Cesium.Color.ORANGE.withAlpha(0.7)
         }
       });

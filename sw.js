@@ -1,5 +1,5 @@
-const CACHE_NAME = "fusion-amp-pwa-v50";
-const TILE_CACHE_NAME = "fusion-amp-pwa-v50";
+const CACHE_NAME = "fusion-amp-pwa-v51";
+const TILE_CACHE_NAME = "fusion-amp-pwa-v51";
 const PRECACHE = [
   "./", "./index.html", "./manifest.json",
   "./vendor/leaflet/leaflet.css", "./vendor/leaflet/leaflet.js"
