@@ -684,28 +684,47 @@ function computeCanopyEnvelope(s) {
   const openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
   const gBest = Math.max(1.5, Number(state.glide_ratio_best) || 3.5);
   const gMin = Math.max(1.0, Number(state.glide_ratio_min) || 2.0);
-  const vAir = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
+  const vAirKt = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
   const sfM = Math.max(0, Number(state.canopy_safety_factor_kft) || 0) * openK * 15;
   const rStill = Math.max(200, altM * gBest - sfM);
   const driftM = Math.max(0, Number(s.cdDriftM) || 0);
   const driftDir = (Number(s.cdDir) || 0);
-  // Zero-drive landing center is OP shifted downwind by integrated canopy wind drift
-  const [cLat, cLon] = driftM > 0 ? offsetLatLon(s.op.lat, s.op.lon, driftDir, driftM) : [s.op.lat, s.op.lon];
+  // Effective wind ratio relative to still-air glide radius (drives upwind taper & downwind elongation)
+  const windRatio = rStill > 0 ? Math.min(1.6, driftM / rStill) : 0;
+  // Build asymmetric wind-deformed teardrop/cone anchored at OP:
+  // - Downwind (cosDelta = +1): extended by full wind drift (rStill + driftM)
+  // - Crosswind (cosDelta = 0): narrowed slightly by wind crab angle
+  // - Upwind (cosDelta = -1): tapered sharply to max(0, rStill - driftM) — collapses to a cone tip when wind >= airspeed
   const pts = [];
-  const steps = 36;
+  const steps = 48;
+  let upwindReachM = 0;
+  let downwindReachM = 0;
   for (let i = 0; i <= steps; i++) {
     const ang = (i / steps) * 360;
-    pts.push(offsetLatLon(cLat, cLon, ang, rStill));
+    const deltaRad = rad(ang - driftDir);
+    const cosD = Math.cos(deltaRad); // +1 downwind, -1 upwind
+    // Asymmetric reach from OP combining best-glide airspeed vector with wind drift + crab taper
+    const crabTaper = 1 - 0.22 * Math.min(1, windRatio) * (1 - cosD * cosD);
+    const baseReach = (rStill * crabTaper) + driftM * cosD;
+    // Extra upwind taper when wind is strong so it forms a true cone rather than a plain shifted circle
+    const upwindShape = cosD < 0 ? Math.max(0.08, 1 - 0.35 * Math.min(1, windRatio) * (-cosD)) : 1.0;
+    const reachM = Math.max(0, baseReach * upwindShape);
+    if (i === 0) downwindReachM = reachM;
+    if (Math.abs(ang - ((driftDir + 180) % 360)) < (360 / steps)) upwindReachM = reachM;
+    if (reachM > downwindReachM) downwindReachM = reachM;
+    pts.push(offsetLatLon(s.op.lat, s.op.lon, ang, reachM));
   }
+  const maxPt = offsetLatLon(s.op.lat, s.op.lon, driftDir, downwindReachM);
   return {
     pts,
-    center: [cLat, cLon],
+    center: [s.op.lat, s.op.lon],
+    maxPt,
     rStillM: rStill,
     driftM,
     driftDir,
-    upwindReachM: Math.max(0, rStill - driftM),
-    downwindReachM: rStill + driftM,
-    vAir,
+    upwindReachM,
+    downwindReachM,
+    vAir: vAirKt,
     gBest,
     gMin
   };
