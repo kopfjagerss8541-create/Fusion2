@@ -3335,6 +3335,37 @@ async function open3DTerrain() {
     }
   });
 
+  // High-DPI Canvas rounded-pill badge generator matching 2D Leaflet icons 1:1 and legible at ALL zoom levels!
+  const _pillCache = {};
+  const makePillImg = (text, bgHex = "#0f172a", fgHex = "#ffffff", borderHex = "#ffffff", mono = false) => {
+    const key = `${text}|${bgHex}|${fgHex}|${borderHex}|${mono?1:0}`;
+    if (_pillCache[key]) return _pillCache[key];
+    const dpr = 2;
+    const font = mono ? "700 13px ui-monospace, SFMono-Regular, Menlo, monospace" : "800 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+    const tmp = document.createElement("canvas").getContext("2d");
+    tmp.font = font;
+    const tw = Math.ceil(tmp.measureText(text).width);
+    const padX = 9, h = 24, w = tw + padX * 2;
+    const cv = document.createElement("canvas");
+    cv.width = w * dpr; cv.height = h * dpr;
+    const cx = cv.getContext("2d");
+    cx.scale(dpr, dpr);
+    const r = 12;
+    cx.beginPath();
+    cx.moveTo(r, 1); cx.lineTo(w - r, 1); cx.quadraticCurveTo(w - 1, 1, w - 1, r);
+    cx.lineTo(w - 1, h - r); cx.quadraticCurveTo(w - 1, h - 1, w - r, h - 1);
+    cx.lineTo(r, h - 1); cx.quadraticCurveTo(1, h - 1, 1, h - r);
+    cx.lineTo(1, r); cx.quadraticCurveTo(1, 1, r, 1);
+    cx.closePath();
+    cx.fillStyle = bgHex; cx.fill();
+    cx.lineWidth = 1.6; cx.strokeStyle = borderHex; cx.stroke();
+    cx.font = font; cx.fillStyle = fgHex; cx.textAlign = "center"; cx.textBaseline = "middle";
+    cx.fillText(text, w / 2, h / 2 + 0.5);
+    const data = { img: cv.toDataURL("image/png"), w, h };
+    _pillCache[key] = data;
+    return data;
+  };
+  const _legibleScale = new Cesium.NearFarScalar(1200, 1.05, 65000, 0.72);
   // Crisp pill label helper (uses FILL + solid dark background, 2x font scaled down to avoid Cesium SDF outline artifacts)
   const make3DLabel = (text, opts = {}) => ({
     text,
@@ -3350,6 +3381,7 @@ async function open3DTerrain() {
     horizontalOrigin: opts.hOrigin ?? Cesium.HorizontalOrigin.CENTER,
     verticalOrigin: opts.vOrigin ?? Cesium.VerticalOrigin.BOTTOM,
     pixelOffset: new Cesium.Cartesian2(opts.ox ?? 0, opts.oy ?? -12),
+    scaleByDistance: _legibleScale,
     disableDepthTestDistance: opts.alwaysOnTop !== false ? Number.POSITIVE_INFINITY : 0,
     distanceDisplayCondition: opts.maxDist ? new Cesium.DistanceDisplayCondition(0, opts.maxDist) : undefined
   });
@@ -3378,7 +3410,15 @@ async function open3DTerrain() {
         outlineWidth: 2,
         disableDepthTestDistance: Number.POSITIVE_INFINITY
       },
-      label: make3DLabel(label, { scale: 0.56, bgColor: new Cesium.Color(0.04, 0.07, 0.13, 0.94), ...labelOpts })
+      billboard: (() => {
+        const p = makePillImg(label, colHex, "#ffffff", "#ffffff", false);
+        return {
+          image: p.img, width: p.w, height: p.h,
+          pixelOffset: new Cesium.Cartesian2(labelOpts.ox ?? 0, labelOpts.oy ?? -18),
+          scaleByDistance: _legibleScale,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        };
+      })()
     });
   };
 
