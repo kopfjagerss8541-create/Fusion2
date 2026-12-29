@@ -2754,7 +2754,7 @@ function openAerialView(opts) {
     if (!aerialMap) {
       aerialMap = L.map("aerial-map", { zoomControl: true, attributionControl: false }).setView([opts.lat, opts.lon], 17);
       aerialSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }).addTo(aerialMap);
-      aerialTopo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", { maxZoom: 16 });
+      aerialTopo = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 18, attribution: "Esri" });
     } else {
       aerialMap.invalidateSize();
       aerialMap.setView([opts.lat, opts.lon], 17);
@@ -3319,7 +3319,7 @@ async function open3DTerrain() {
     }
   });
   // 2) Freefall Path (descending PRP -> OP)
-  cesiumViewer.entities.add({
+  if (layerVis.ffPath) cesiumViewer.entities.add({
     polyline: {
       positions: interpLine(s.ffPath, exitAltM, openAltM),
       width: 5,
@@ -3327,7 +3327,7 @@ async function open3DTerrain() {
     }
   });
   // 3) Canopy Glide Path (descending OP -> DIP)
-  cesiumViewer.entities.add({
+  if (layerVis.cdPath) cesiumViewer.entities.add({
     polyline: {
       positions: interpLine(s.cdPath, openAltM, groundM + 2),
       width: 5,
@@ -3422,13 +3422,13 @@ async function open3DTerrain() {
     });
   };
 
-  addAirMarker(s.dip, groundM + 2, `DIP (${Math.round(groundM)}m MSL)`, "#e11d48", { hOrigin: Cesium.HorizontalOrigin.LEFT, vOrigin: Cesium.VerticalOrigin.TOP, ox: 14, oy: 12 });
-  addAirMarker(s.op, openAltM, `OP (${Math.round(state.open_alt_ft_agl)} ft AGL)`, "#d97706", { hOrigin: Cesium.HorizontalOrigin.LEFT, vOrigin: Cesium.VerticalOrigin.TOP, ox: 14, oy: 10 });
-  addAirMarker(s.prp, exitAltM, `PRP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#0284c7", { hOrigin: Cesium.HorizontalOrigin.CENTER, vOrigin: Cesium.VerticalOrigin.BOTTOM, ox: 0, oy: -28 });
-  addAirMarker(s.harp, exitAltM, `HARP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#16a34a", { hOrigin: Cesium.HorizontalOrigin.RIGHT, vOrigin: Cesium.VerticalOrigin.BOTTOM, ox: -14, oy: -10 });
+  if (layerVis.refs) addAirMarker(s.dip, groundM + 2, `DIP (${Math.round(groundM)}m MSL)`, "#e11d48", { hOrigin: Cesium.HorizontalOrigin.LEFT, vOrigin: Cesium.VerticalOrigin.TOP, ox: 14, oy: 12 });
+  if (layerVis.refs) addAirMarker(s.op, openAltM, `OP (${Math.round(state.open_alt_ft_agl)} ft AGL)`, "#d97706", { hOrigin: Cesium.HorizontalOrigin.LEFT, vOrigin: Cesium.VerticalOrigin.TOP, ox: 14, oy: 10 });
+  if (layerVis.refs) addAirMarker(s.prp, exitAltM, `PRP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#0284c7", { hOrigin: Cesium.HorizontalOrigin.CENTER, vOrigin: Cesium.VerticalOrigin.BOTTOM, ox: 0, oy: -28 });
+  if (layerVis.refs) addAirMarker(s.harp, exitAltM, `HARP (${Math.round(state.exit_alt_ft_agl)} ft AGL)`, "#16a34a", { hOrigin: Cesium.HorizontalOrigin.RIGHT, vOrigin: Cesium.VerticalOrigin.BOTTOM, ox: -14, oy: -10 });
 
   // 4) HARP Timing Rings (at exitAltM)
-  try {
+  if (layerVis.harpRings) try {
     const ringTimes = parseRingTimes(state.harp_ring_times_s);
     const tasMps = (Number(state.aircraft_true_airspeed_kt) || 90) * 0.514444;
     ringTimes.forEach(sec => {
@@ -3450,10 +3450,17 @@ async function open3DTerrain() {
   } catch (e) {}
 
   // 5) Canopy Wind Cone (ground wedge) & Zero-Wind Circle
-  try {
+  if (layerVis.windCone || layerVis.zeroWind || layerVis.glideRings) try {
     if (s.cdDriftM > 0) {
-      const leftPt = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir - 18 + 360) % 360, s.cdDriftM * 1.15);
-      const rightPt = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + 18) % 360, s.cdDriftM * 1.15);
+      const _openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
+      const _sfM = (Number(state.canopy_safety_factor_kft) || 0) * _openK * 15;
+      const _vAir = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
+      const _gBest = Math.max(1.5, Number(state.glide_ratio_best) || 3.5);
+      const _gMin = Math.max(1.0, Number(state.glide_ratio_min) || 2.0);
+      const _spreadDeg = Math.max(8, Math.min(48, Math.round(Math.atan2((_gBest - _gMin) * 1.2 + 1.0, Math.max(2, _vAir / 8)) * 180 / Math.PI)));
+      const _coneLen = Math.max(250, s.cdDriftM * 1.08 + _sfM);
+      const leftPt = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir - _spreadDeg + 360) % 360, _coneLen);
+      const rightPt = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + _spreadDeg) % 360, _coneLen);
       cesiumViewer.entities.add({
         polygon: {
           hierarchy: Cesium.Cartesian3.fromDegreesArrayHeights([
@@ -3461,7 +3468,7 @@ async function open3DTerrain() {
             leftPt[1], leftPt[0], groundM + 2,
             rightPt[1], rightPt[0], groundM + 2
           ]),
-          material: Cesium.Color.ORANGE.withAlpha(0.16),
+          material: Cesium.Color.ORANGE.withAlpha(0.24 * getOp('windCone', 1)),
           outline: true, outlineColor: Cesium.Color.ORANGE.withAlpha(0.7)
         }
       });
@@ -3494,19 +3501,19 @@ async function open3DTerrain() {
       });
     }
     // Best & Min Glide Circles
-    if (s.glideBestM > 0) {
+    if (layerVis.glideRings && s.glideBestM > 0) {
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, groundM + 2),
         ellipse: { semiMajorAxis: Math.min(25000, s.glideBestM), semiMinorAxis: Math.min(25000, s.glideBestM), height: groundM + 2, material: Cesium.Color.LIME.withAlpha(0.03), outline: true, outlineColor: Cesium.Color.LIME.withAlpha(0.55) }
       });
     }
-    if (s.glideMinM > 0) {
+    if (layerVis.glideRings && s.glideMinM > 0) {
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, groundM + 2),
         ellipse: { semiMajorAxis: Math.min(20000, s.glideMinM), semiMinorAxis: Math.min(20000, s.glideMinM), height: groundM + 2, material: Cesium.Color.ORANGE.withAlpha(0.03), outline: true, outlineColor: Cesium.Color.ORANGE.withAlpha(0.55) }
       });
     }
-    if (s.zeroWindM > 0) {
+    if (layerVis.zeroWind && s.zeroWindM > 0) {
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(s.op.lon, s.op.lat, groundM + 2),
         ellipse: {
@@ -3521,7 +3528,7 @@ async function open3DTerrain() {
   } catch (e) {}
 
   // 6) Wind Vectors Inside the Wind Cone (at TRUE 3D altitude!)
-  try {
+  if (layerVis.windVectors) try {
     const openAltFt = Math.max(100, Number(state.open_alt_ft_agl) || 1000);
     const coneLen = Math.max(400, s.cdDriftM);
     const cWinds = [...state.wind_layers].filter(w => w.alt_ft_agl <= openAltFt * 1.05).sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
@@ -3602,7 +3609,7 @@ async function open3DTerrain() {
   } catch (e) {}
 
   // 8) Alternate DIP Diamonds
-  (s.alternates || []).forEach(a => {
+  if (layerVis.alternates) (s.alternates || []).forEach(a => {
     const colHex = a.grade === "AVOID" ? "#ef4444" : a.grade === "Good" ? "#14b8a6" : a.grade === "UNSCANNED" ? "#64748b" : "#f59e0b";
     const col = Cesium.Color.fromCssColorString(colHex);
     cesiumViewer.entities.add({
@@ -3614,7 +3621,7 @@ async function open3DTerrain() {
   });
 
   // 9) Stick Markers (at exitAltM)
-  (s.sticks || []).forEach(st => {
+  if (layerVis.sticks) (s.sticks || []).forEach(st => {
     cesiumViewer.entities.add({
       position: Cesium.Cartesian3.fromDegrees(st.lon, st.lat, exitAltM),
       point: { pixelSize: 6, color: Cesium.Color.MEDIUMPURPLE, outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
@@ -3623,7 +3630,7 @@ async function open3DTerrain() {
   });
 
   // 10) OSM & Military Hazard Pins (up to 25 prioritized)
-  try {
+  if (layerVis.hazards) try {
     const prio = { military: 0, power: 1, tower: 2, water: 3, wood: 4 };
     (s.routeHazards || []).filter(h => h.kind !== "road").sort((a, b) => (prio[a.kind]-prio[b.kind]) || (a.distRoute - b.distRoute)).slice(0, 25).forEach(h => {
       const colHex = h.kind === "military" ? "#dc2626" : h.kind === "power" ? "#ef4444" : h.kind === "water" ? "#3b82f6" : h.kind === "wood" ? "#15803d" : "#f97316";
@@ -3658,7 +3665,7 @@ async function open3DTerrain() {
 
   if (tok) note.textContent = `World Terrain Active · Exit ${Math.round(state.exit_alt_ft_agl)} ft`;
   // Airplane icon at the START of the 3D flight path
-  if (s.flightPath && s.flightPath.length >= 2) {
+  if (layerVis.flightPath && s.flightPath && s.flightPath.length >= 2) {
     const startPt = s.flightPath[0];
     const targetPt = s.harp ? [s.harp.lat, s.harp.lon] : s.flightPath[1];
     const _dLon = (targetPt[1] - startPt[1]) * Math.PI / 180;
