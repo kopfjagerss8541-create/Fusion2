@@ -1,4 +1,4 @@
-const CACHE_NAME = "fusion-amp-pwa-v56";
+const CACHE_NAME = "fusion-amp-pwa-v57";
 const TILE_CACHE_NAME = "fusion-amp-tiles-v1";
 const PRECACHE = [
   "./", "./index.html", "./manifest.json",

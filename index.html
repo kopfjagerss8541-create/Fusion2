@@ -680,52 +680,36 @@ function applyGroupOp(group, k) {
 // Computes reachable ground footprint from OP accounting for altitude AGL, best glide ratio,
 // safety factor margin, canopy airspeed, and integrated winds-aloft drift vector.
 function computeCanopyEnvelope(s) {
-  const altM = Math.max(50, (Number(state.open_alt_ft_agl) || 1000) * 0.3048);
   const openK = Math.max(0.5, (Number(state.open_alt_ft_agl) || 1000) / 1000);
   const gBest = Math.max(1.5, Number(state.glide_ratio_best) || 3.5);
   const gMin = Math.max(1.0, Number(state.glide_ratio_min) || 2.0);
   const vAirKt = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
   const sfM = Math.max(0, Number(state.canopy_safety_factor_kft) || 0) * openK * 15;
-  const rStill = Math.max(200, altM * gBest - sfM);
-  const _dxE = (s.dip.lon - s.op.lon) * 111320 * Math.cos(rad((s.op.lat + s.dip.lat) * 0.5));
-  const _dyN = (s.dip.lat - s.op.lat) * 111320;
-  const [driftDir, _actualDistM] = brgDistFromVec(_dxE, _dyN); // guaranteed OP -> DIP
-  const driftM = Math.max(0, _actualDistM || Number(s.cdDriftM) || 0);
-  // Effective wind ratio relative to still-air glide radius (drives upwind taper & downwind elongation)
-  const windRatio = rStill > 0 ? Math.min(1.6, driftM / rStill) : 0;
-  // Build asymmetric wind-deformed teardrop/cone anchored at OP:
-  // - Downwind (cosDelta = +1): extended by full wind drift (rStill + driftM)
-  // - Crosswind (cosDelta = 0): narrowed slightly by wind crab angle
-  // - Upwind (cosDelta = -1): tapered sharply to max(0, rStill - driftM) — collapses to a cone tip when wind >= airspeed
-  const pts = [];
-  const steps = 48;
-  let upwindReachM = 0;
-  let downwindReachM = 0;
-  for (let i = 0; i <= steps; i++) {
-    const ang = (i / steps) * 360;
-    const deltaRad = rad(ang - driftDir);
-    const cosD = Math.cos(deltaRad); // +1 downwind, -1 upwind
-    // Asymmetric reach from OP combining best-glide airspeed vector with wind drift + crab taper
-    const crabTaper = 1 - 0.22 * Math.min(1, windRatio) * (1 - cosD * cosD);
-    const baseReach = (rStill * crabTaper) + driftM * cosD;
-    // Extra upwind taper when wind is strong so it forms a true cone rather than a plain shifted circle
-    const upwindShape = cosD < 0 ? Math.max(0.08, 1 - 0.35 * Math.min(1, windRatio) * (-cosD)) : 1.0;
-    const reachM = Math.max(0, baseReach * upwindShape);
-    if (i === 0) downwindReachM = reachM;
-    if (Math.abs(ang - ((driftDir + 180) % 360)) < (360 / steps)) upwindReachM = reachM;
-    if (reachM > downwindReachM) downwindReachM = reachM;
-    pts.push(offsetLatLon(s.op.lat, s.op.lon, ang, reachM));
+  // Exact DIP -> OP bearing and distance (true upwind wind-drift corridor)
+  const _dxE = (s.op.lon - s.dip.lon) * 111320 * Math.cos(rad((s.op.lat + s.dip.lat) * 0.5));
+  const _dyN = (s.op.lat - s.dip.lat) * 111320;
+  const [coneDir, actualDistM] = brgDistFromVec(_dxE, _dyN);
+  const coneLen = Math.max(250, (actualDistM || Number(s.cdDriftM) || 0) * 1.15 + sfM);
+  // Half-angle spread driven by canopy glide variance & forward airspeed
+  const spreadDeg = Math.max(10, Math.min(35, Math.round(Math.atan2((gBest - gMin) * 0.9 + 0.9, Math.max(2, vAirKt / 7)) * 180 / Math.PI)));
+  // Fan wedge anchored at DIP (apex) opening upwind toward OP
+  const pts = [[s.dip.lat, s.dip.lon]];
+  const arcSteps = 18;
+  for (let i = 0; i <= arcSteps; i++) {
+    const ang = (coneDir - spreadDeg + (2 * spreadDeg * i) / arcSteps + 360) % 360;
+    pts.push(offsetLatLon(s.dip.lat, s.dip.lon, ang, coneLen));
   }
-  const maxPt = offsetLatLon(s.op.lat, s.op.lon, driftDir, downwindReachM);
+  const maxPt = offsetLatLon(s.dip.lat, s.dip.lon, coneDir, coneLen);
   return {
     pts,
-    center: [s.op.lat, s.op.lon],
+    center: [s.dip.lat, s.dip.lon],
     maxPt,
-    rStillM: rStill,
-    driftM,
-    driftDir,
-    upwindReachM,
-    downwindReachM,
+    rStillM: coneLen,
+    driftM: actualDistM || Number(s.cdDriftM) || 0,
+    driftDir: coneDir,
+    spreadDeg,
+    upwindReachM: coneLen,
+    downwindReachM: actualDistM || Number(s.cdDriftM) || 0,
     vAir: vAirKt,
     gBest,
     gMin
@@ -1762,7 +1746,7 @@ function renderAll() {
     const _env = computeCanopyEnvelope(s);
     const _wcOp = getOp("windCone", 1);
     L.polygon(_env.pts, { color: "#f59e0b", weight: 2, opacity: _wcOp, fillColor: "#f59e0b", fillOpacity: _wcOp, interactive: true })
-      .bindTooltip(`RA-1 / Canopy 360° Reach Envelope<br>Still-Air: ${(_env.rStillM/1000).toFixed(2)} km (G=${_env.gBest}:1, V=${_env.vAir}kt)<br>Downwind: ${(_env.downwindReachM/1000).toFixed(2)} km · Upwind: ${(_env.upwindReachM/1000).toFixed(2)} km`, { sticky: true })
+      .bindTooltip(`Wind Cone (DIP → OP): ±${_env.spreadDeg}° · ${(_env.rStillM/1000).toFixed(2)} km<br>Drift Axis: ${Math.round(_env.driftDir)}° · V=${_env.vAir}kt · G=${_env.gMin}-${_env.gBest}:1`, { sticky: true })
       .addTo(_targetLG());
   }
   if (show("timeRings")) { _curLK = "timeRings";
