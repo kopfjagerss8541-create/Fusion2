@@ -1504,8 +1504,10 @@ function computeMissionAnalysis(s) {
     hdgTrue, revHdg, ffDir, ffDriftM, cdDir, cdDriftM, cdNm,
     baseThrow, disp, totalThrow, ffDurationS, canopyDurationMin,
     glideBestM, glideMinM, zeroWindM, stickSpacingM, tasMps,
-    dip: { lat: s.dip_lat, lon: s.dip_lon }, op: { lat: opLat, lon: opLon },
-    prp: { lat: prpLat, lon: prpLon }, harp: { lat: harpLat, lon: harpLon },
+    dip: { lat: s.dip_lat, lon: s.dip_lon },
+    op: (s.manual_op && Number.isFinite(s.manual_op.lat) && Number.isFinite(s.manual_op.lon)) ? { lat: s.manual_op.lat, lon: s.manual_op.lon } : { lat: opLat, lon: opLon },
+    prp: (s.manual_prp && Number.isFinite(s.manual_prp.lat) && Number.isFinite(s.manual_prp.lon)) ? { lat: s.manual_prp.lat, lon: s.manual_prp.lon } : { lat: prpLat, lon: prpLon },
+    harp: (s.manual_harp && Number.isFinite(s.manual_harp.lat) && Number.isFinite(s.manual_harp.lon)) ? { lat: s.manual_harp.lat, lon: s.manual_harp.lon } : { lat: harpLat, lon: harpLon },
     ringTimes, routeHazards,
     flightPath: [trackStart, [harpLat, harpLon], [prpLat, prpLon], trackEnd],
     ffPath: ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]],
@@ -1703,12 +1705,28 @@ function renderAll() {
     });
   }
   if (show("flightPath")) { L.polyline(s.flightPath, { color: "#000000", weight: 5.5, opacity: 0.45 }).addTo(overlayGroup); L.polyline(s.flightPath, { color: "#22c55e", weight: 3, dashArray: "9 6" }).addTo(overlayGroup); }
+  if (show("flightPath") && s.flightPath && s.flightPath.length >= 2) {
+    const _st = s.flightPath[0], _tg = [s.harp.lat, s.harp.lon];
+    const _dLo = (_tg[1] - _st[1]) * Math.PI / 180, _l1 = _st[0] * Math.PI / 180, _l2 = _tg[0] * Math.PI / 180;
+    const _brg = (Math.atan2(Math.sin(_dLo)*Math.cos(_l2), Math.cos(_l1)*Math.sin(_l2)-Math.sin(_l1)*Math.cos(_l2)*Math.cos(_dLo)) * 180 / Math.PI + 360) % 360;
+    const _planeHtml = `<svg width="32" height="32" viewBox="0 0 24 24" style="transform:rotate(${_brg}deg);filter:drop-shadow(0 2px 4px #000);cursor:grab;"><path fill="#22c55e" stroke="#ffffff" stroke-width="1.3" d="M12 2L14 9l8 4v2.5l-8-2.5V19l2.5 1.8V22.5L12 21.2 7.5 22.5v-1.7L10 19v-6L2 15.5V13l8-4z"/></svg>`;
+    const _acMarker = L.marker(_st, { draggable: true, icon: L.divIcon({ className: "", html: _planeHtml, iconSize: [32, 32], iconAnchor: [16, 16] }), zIndexOffset: 900 })
+      .on("click", () => openAerialView({ title: "AC START (Drag to change run-in)", badge: "AIRCRAFT", lat: _st[0], lon: _st[1] }))
+      .on("dragend", (ev) => {
+        const p = ev.target.getLatLng();
+        const dLo = (s.harp.lon - p.lng) * Math.PI / 180, l1 = p.lat * Math.PI / 180, l2 = s.harp.lat * Math.PI / 180;
+        const trueBrg = (Math.atan2(Math.sin(dLo)*Math.cos(l2), Math.cos(l1)*Math.sin(l2)-Math.sin(l1)*Math.cos(l2)*Math.cos(dLo)) * 180 / Math.PI + 360) % 360;
+        const magVar = Number(state.magnetic_variation_deg) || 0;
+        state.aircraft_heading_mag_deg = Math.round(((trueBrg - magVar) % 360 + 360) % 360 * 10) / 10;
+        saveState(); syncInputs(); renderAll();
+      }).addTo(overlayGroup);
+  }
   if (show("ffPath")) L.polyline(s.ffPath, { color: "#38bdf8", weight: 3.5 }).addTo(overlayGroup);
   if (show("cdPath")) L.polyline(s.cdPath, { color: "#f59e0b", weight: 3.5 }).addTo(overlayGroup);
   if (show("refs")) {
     L.marker([s.op.lat, s.op.lon], { icon: makeLabel("OP", "#d97706") }).on("click", () => openAerialView({ title: "OP — Opening Point", badge: "OP", lat: s.op.lat, lon: s.op.lon, detailsHtml: `<div>Canopy Drift: <strong>${fmtDist(s.cdDriftM)} @ ${Math.round(s.cdDir)}°</strong> · Open Alt: <strong>${state.open_alt_ft_agl} ft AGL</strong></div>` })).addTo(overlayGroup);
     L.marker([s.prp.lat, s.prp.lon], { icon: makeLabel("PRP", "#0284c7") }).on("click", () => openAerialView({ title: "PRP — Parachute Release Point", badge: "PRP", lat: s.prp.lat, lon: s.prp.lon, detailsHtml: `<div>Freefall Drift: <strong>${fmtDist(s.ffDriftM)} @ ${Math.round(s.ffDir)}°</strong> · Exit Alt: <strong>${state.exit_alt_ft_agl} ft AGL</strong></div>` })).addTo(overlayGroup);
-    L.marker([s.harp.lat, s.harp.lon], { icon: makeLabel("HARP", "#16a34a") }).on("click", () => openAerialView({ title: "HARP — High-Altitude Release", badge: "HARP", lat: s.harp.lat, lon: s.harp.lon, detailsHtml: `<div>Total Forward Throw: <strong>${fmtShort(s.totalThrow)}</strong> (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})</div>` })).addTo(overlayGroup);
+    L.marker([s.harp.lat, s.harp.lon], { draggable: true, icon: makeLabel("HARP", "#16a34a") }).on("dragend", (ev) => { const p = ev.target.getLatLng(); state.manual_harp = { lat: p.lat, lon: p.lng }; saveState(); renderAll(); }).on("click", () => openAerialView({ title: "HARP — High-Altitude Release (Draggable)", badge: "HARP", lat: s.harp.lat, lon: s.harp.lon, detailsHtml: `<div>Total Forward Throw: <strong>${fmtShort(s.totalThrow)}</strong> (Base ${fmtShort(s.baseThrow)} + Disp ${fmtShort(s.disp)})</div>` })).addTo(overlayGroup);
   }
   if (show("windVectors")) {
     const openAlt = Math.max(100, Number(state.open_alt_ft_agl) || 1000);
@@ -1962,7 +1980,39 @@ function renderConsole(s) {
       ${row("HARP MGRS", MGRS.toMGRS(s.harp.lat, s.harp.lon), "text-emerald-400")}
       ${row("Heading Mag / True", `${state.aircraft_heading_mag_deg}° / ${s.hdgTrue.toFixed(1)}°`)}
       ${row("Status", s.goStatus, s.goStatus === "GO" ? "text-emerald-400" : s.goStatus === "CAUTION" ? "text-amber-400" : "text-rose-400")}
-    </div>`;
+    </div>
+  <div class="mt-2 p-2 rounded-lg bg-[#0b121b] border border-[#243447] space-y-1.5 text-[10px]">
+    <div class="flex items-center justify-between">
+      <span class="font-bold text-sky-300 uppercase tracking-wider">Manual Overrides (Blank = Auto)</span>
+      <button id="btn-reset-manual-pts" class="px-1.5 py-0.5 rounded bg-[#16212e] border border-[#243447] text-[9px] text-slate-300 hover:text-white">Reset Auto</button>
+    </div>
+    <div class="flex items-center gap-1.5"><span class="w-10 text-emerald-400 font-bold">HARP</span><input id="inp-man-harp" type="text" placeholder="Auto (MGRS or lat,lon)" value="${state.manual_harp ? `${state.manual_harp.lat.toFixed(5)}, ${state.manual_harp.lon.toFixed(5)}` : ""}" class="flex-1 font-mono text-[10px]" /></div>
+    <div class="flex items-center gap-1.5"><span class="w-10 text-sky-400 font-bold">PRP</span><input id="inp-man-prp" type="text" placeholder="Auto (MGRS or lat,lon)" value="${state.manual_prp ? `${state.manual_prp.lat.toFixed(5)}, ${state.manual_prp.lon.toFixed(5)}` : ""}" class="flex-1 font-mono text-[10px]" /></div>
+    <div class="flex items-center gap-1.5"><span class="w-10 text-amber-400 font-bold">OP/ORP</span><input id="inp-man-op" type="text" placeholder="Auto (MGRS or lat,lon)" value="${state.manual_op ? `${state.manual_op.lat.toFixed(5)}, ${state.manual_op.lon.toFixed(5)}` : ""}" class="flex-1 font-mono text-[10px]" /></div>
+  </div>
+`;
+  const parsePt = (txt) => {
+    const v = (txt || "").trim();
+    if (!v) return null;
+    if (v.includes(",")) {
+      const parts = v.split(",").map(Number);
+      if (parts.length === 2 && parts.every(Number.isFinite) && Math.abs(parts[0]) <= 90 && Math.abs(parts[1]) <= 180) return { lat: parts[0], lon: parts[1] };
+    }
+    const m = MGRS.toLatLon(v.toUpperCase().replace(/\s+/g, ""));
+    return m ? { lat: m[0], lon: m[1] } : undefined;
+  };
+  [["inp-man-harp","manual_harp"],["inp-man-prp","manual_prp"],["inp-man-op","manual_op"]].forEach(([id,key]) => {
+    document.getElementById(id)?.addEventListener("change", (e) => {
+      const parsed = parsePt(e.target.value);
+      if (parsed === undefined) return;
+      state[key] = parsed; saveState(); renderAll();
+    });
+  });
+  document.getElementById("btn-reset-manual-pts")?.addEventListener("click", () => {
+    state.manual_harp = null; state.manual_prp = null; state.manual_op = null;
+    saveState(); renderAll();
+  });
+
 
   // Jump Math & Flight Timeline
   document.getElementById("sub-math").innerHTML = `
