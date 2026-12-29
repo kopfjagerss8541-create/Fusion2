@@ -1500,19 +1500,66 @@ function computeMissionAnalysis(s) {
   const noGoCutoff = isTraining ? 65 : 80;
   const goStatus = compositeRisk >= noGoCutoff || warnings.some(w => w.sev === "red") ? "NO-GO" : (compositeRisk >= 42 || warnings.length ? "CAUTION" : "GO");
 
+  // If HARP is manually positioned/dragged, recalculate PRP, OP, flightPath, ffPath, cdPath, sticks, and wind cone down to the FIXED DIP!
+  let _rHarp = { lat: harpLat, lon: harpLon };
+  let _rPrp = { lat: prpLat, lon: prpLon };
+  let _rOp = { lat: opLat, lon: opLon };
+  let _rHdg = hdgTrue, _rRevHdg = revHdg;
+  let _rCdDir = cdDir, _rCdDriftM = cdDriftM;
+  let _rFlightPath = [trackStart, [harpLat, harpLon], [prpLat, prpLon], trackEnd];
+  let _rFfPath = ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]];
+  let _rCdPath = cdPath.length >= 2 ? cdPath : [[opLat, opLon], [s.dip_lat, s.dip_lon]];
+  let _rSticks = sticks;
+
+  if (s.manual_harp && Number.isFinite(s.manual_harp.lat) && Number.isFinite(s.manual_harp.lon)) {
+    _rHarp = { lat: s.manual_harp.lat, lon: s.manual_harp.lon };
+    const _dLon = (s.dip_lon - _rHarp.lon) * Math.PI / 180;
+    const _l1 = _rHarp.lat * Math.PI / 180, _l2 = s.dip_lat * Math.PI / 180;
+    const _brg = (Math.atan2(Math.sin(_dLon)*Math.cos(_l2), Math.cos(_l1)*Math.sin(_l2)-Math.sin(_l1)*Math.cos(_l2)*Math.cos(_dLon)) * 180 / Math.PI + 360) % 360;
+    _rHdg = _brg;
+    _rRevHdg = (_brg + 180) % 360;
+    // Recalculate PRP forward from HARP by totalThrow (clamped so it stays ahead of DIP)
+    const _harpToDipM = haversineM(_rHarp.lat, _rHarp.lon, s.dip_lat, s.dip_lon);
+    const _useThrow = Math.min(totalThrow, Math.max(0, _harpToDipM * 0.85));
+    const [nPrpLat, nPrpLon] = offsetLatLon(_rHarp.lat, _rHarp.lon, _rHdg, _useThrow);
+    _rPrp = { lat: nPrpLat, lon: nPrpLon };
+    // Recalculate OP from PRP using freefall drift
+    const [nOpLat, nOpLon] = offsetLatLon(_rPrp.lat, _rPrp.lon, ffDir, ffDriftM);
+    _rOp = { lat: nOpLat, lon: nOpLon };
+    // Recompute canopy wind-cone vector from fixed DIP back toward recalculated OP
+    const _cdLon = (_rOp.lon - s.dip_lon) * Math.PI / 180;
+    const _cl1 = s.dip_lat * Math.PI / 180, _cl2 = _rOp.lat * Math.PI / 180;
+    _rCdDir = (Math.atan2(Math.sin(_cdLon)*Math.cos(_cl2), Math.cos(_cl1)*Math.sin(_cl2)-Math.sin(_cl1)*Math.cos(_cl2)*Math.cos(_cdLon)) * 180 / Math.PI + 360) % 360;
+    _rCdDriftM = haversineM(s.dip_lat, s.dip_lon, _rOp.lat, _rOp.lon);
+    // Rebuild flight track, freefall/canopy lines, and sticks
+    const _tStart = offsetLatLon(_rHarp.lat, _rHarp.lon, _rRevHdg, Math.max(1500, (ringTimes[ringTimes.length-1] || 180) * tasMps));
+    const _tEnd = offsetLatLon(_rPrp.lat, _rPrp.lon, _rHdg, 1200);
+    _rFlightPath = [_tStart, [_rHarp.lat, _rHarp.lon], [_rPrp.lat, _rPrp.lon], _tEnd];
+    _rFfPath = [[_rPrp.lat, _rPrp.lon], [_rOp.lat, _rOp.lon]];
+    _rCdPath = [[_rOp.lat, _rOp.lon], [s.dip_lat, s.dip_lon]];
+    const _sc = Math.max(1, Math.min(8, parseInt(s.stick_count) || 1));
+    _rSticks = [];
+    for (let i = 0; i < _sc; i++) {
+      const [sla, slo] = offsetLatLon(_rPrp.lat, _rPrp.lon, _rHdg, i * stickSpacingM);
+      _rSticks.push({ label: `S${i+1}`, lat: sla, lon: slo });
+    }
+  }
+  if (s.manual_prp && Number.isFinite(s.manual_prp.lat) && Number.isFinite(s.manual_prp.lon)) _rPrp = { lat: s.manual_prp.lat, lon: s.manual_prp.lon };
+  if (s.manual_op && Number.isFinite(s.manual_op.lat) && Number.isFinite(s.manual_op.lon)) _rOp = { lat: s.manual_op.lat, lon: s.manual_op.lon };
+
   return {
-    hdgTrue, revHdg, ffDir, ffDriftM, cdDir, cdDriftM, cdNm,
+    hdgTrue: _rHdg, revHdg: _rRevHdg, ffDir, ffDriftM, cdDir: _rCdDir, cdDriftM: _rCdDriftM, cdNm: _rCdDriftM / 1852,
     baseThrow, disp, totalThrow, ffDurationS, canopyDurationMin,
     glideBestM, glideMinM, zeroWindM, stickSpacingM, tasMps,
     dip: { lat: s.dip_lat, lon: s.dip_lon },
-    op: (s.manual_op && Number.isFinite(s.manual_op.lat) && Number.isFinite(s.manual_op.lon)) ? { lat: s.manual_op.lat, lon: s.manual_op.lon } : { lat: opLat, lon: opLon },
-    prp: (s.manual_prp && Number.isFinite(s.manual_prp.lat) && Number.isFinite(s.manual_prp.lon)) ? { lat: s.manual_prp.lat, lon: s.manual_prp.lon } : { lat: prpLat, lon: prpLon },
-    harp: (s.manual_harp && Number.isFinite(s.manual_harp.lat) && Number.isFinite(s.manual_harp.lon)) ? { lat: s.manual_harp.lat, lon: s.manual_harp.lon } : { lat: harpLat, lon: harpLon },
+    op: _rOp,
+    prp: _rPrp,
+    harp: _rHarp,
     ringTimes, routeHazards,
-    flightPath: [trackStart, [harpLat, harpLon], [prpLat, prpLon], trackEnd],
-    ffPath: ffPath.length >= 2 ? ffPath : [[prpLat, prpLon], [opLat, opLon]],
-    cdPath: cdPath.length >= 2 ? cdPath : [[opLat, opLon], [s.dip_lat, s.dip_lon]],
-    sticks, routeWps, routeTotalM, alternates,
+    flightPath: _rFlightPath,
+    ffPath: _rFfPath,
+    cdPath: _rCdPath,
+    sticks: _rSticks, routeWps, routeTotalM, alternates,
     landingEllipse: (() => {
       const sSorted = [...state.wind_layers].sort((a, b) => a.alt_ft_agl - b.alt_ft_agl);
       const sW = sSorted[0] || { dir_from_deg: 270, speed_kt: 6 };
