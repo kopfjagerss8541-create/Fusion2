@@ -687,8 +687,10 @@ function computeCanopyEnvelope(s) {
   const vAirKt = Math.max(8, Number(state.canopy_forward_speed_kt) || 22.6);
   const sfM = Math.max(0, Number(state.canopy_safety_factor_kft) || 0) * openK * 15;
   const rStill = Math.max(200, altM * gBest - sfM);
-  const driftM = Math.max(0, Number(s.cdDriftM) || 0);
-  const driftDir = ((Number(s.cdDir) || 0) + 180) % 360; // OP -> DIP (downwind)
+  const _dxE = (s.dip.lon - s.op.lon) * 111320 * Math.cos(rad((s.op.lat + s.dip.lat) * 0.5));
+  const _dyN = (s.dip.lat - s.op.lat) * 111320;
+  const [driftDir, _actualDistM] = brgDistFromVec(_dxE, _dyN); // guaranteed OP -> DIP
+  const driftM = Math.max(0, _actualDistM || Number(s.cdDriftM) || 0);
   // Effective wind ratio relative to still-air glide radius (drives upwind taper & downwind elongation)
   const windRatio = rStill > 0 ? Math.min(1.6, driftM / rStill) : 0;
   // Build asymmetric wind-deformed teardrop/cone anchored at OP:
