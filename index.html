@@ -1747,7 +1747,7 @@ function renderAll() {
   }
   if (show("hazards")) { _curLK = "hazards";
     const color = s.compositeRisk >= 68 ? "#ef4444" : s.compositeRisk >= 42 ? "#f59e0b" : "#22c55e";
-    L.circle([s.dip.lat, s.dip.lon], { radius: 420, color, weight: 1, opacity: getOp("hazards", 1), fillColor: color, fillOpacity: getOp("hazards", 1), interactive: false }).addTo(_targetLG());
+    // (420m DIP risk circle removed per user request — hazard pins remain)
     const shownHaz = [];
     const prio = { military: 0, power: 1, tower: 2, water: 3, wood: 4 };
     [...(s.routeHazards || [])].filter(h => h.kind !== "road").sort((a, b) => (prio[a.kind]-prio[b.kind]) || (a.distRoute - b.distRoute)).forEach(h => {
@@ -3423,6 +3423,19 @@ async function open3DTerrain() {
     return data;
   };
   const _legibleScale = new Cesium.NearFarScalar(1200, 1.05, 65000, 0.72);
+  // Crisp 2x Retina canvas-billboard pill (eliminates Cesium WebGL SDF speckled box artifacts)
+  const makePillBB = (text, bgHex, borderHex, textHex, opts = {}) => {
+    const p = makePillImg(text, bgHex, borderHex, textHex, !!opts.mono);
+    return {
+      image: p.img,
+      width: Math.round(p.w * (opts.scale ?? 0.92)),
+      height: Math.round(p.h * (opts.scale ?? 0.92)),
+      pixelOffset: new Cesium.Cartesian2(opts.ox ?? 0, opts.oy ?? -14),
+      scaleByDistance: _legibleScale,
+      disableDepthTestDistance: opts.alwaysOnTop !== false ? Number.POSITIVE_INFINITY : 0,
+      distanceDisplayCondition: opts.maxDist ? new Cesium.DistanceDisplayCondition(0, opts.maxDist) : undefined
+    };
+  };
   // Crisp pill label helper (uses FILL + solid dark background, 2x font scaled down to avoid Cesium SDF outline artifacts)
   const make3DLabel = (text, opts = {}) => ({
     text,
@@ -3501,7 +3514,7 @@ async function open3DTerrain() {
       const [laLbl, loLbl] = offsetLatLon(s.harp.lat, s.harp.lon, ((Number(state.aircraft_heading_mag_deg) || 0) + 180) % 360, rM);
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(loLbl, laLbl, exitAltM),
-        label: make3DLabel(`-${sec}s`, { mono: true, scale: 0.46, fillColor: Cesium.Color.GREENYELLOW, ox: 0, oy: -6 })
+        billboard: makePillBB(`-${sec}s`, "#064e3b", "#4ade80", "#86efac", { mono: true, scale: 0.85, ox: 0, oy: -10 })
       });
     });
   } catch (e) {}
@@ -3516,17 +3529,18 @@ async function open3DTerrain() {
       const _gMin = Math.max(1.0, Number(state.glide_ratio_min) || 2.0);
       const _spreadDeg = Math.max(8, Math.min(48, Math.round(Math.atan2((_gBest - _gMin) * 1.2 + 1.0, Math.max(2, _vAir / 8)) * 180 / Math.PI)));
       const _coneLen = Math.max(250, s.cdDriftM * 1.08 + _sfM);
-      const leftPt = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir - _spreadDeg + 360) % 360, _coneLen);
-      const rightPt = offsetLatLon(s.dip.lat, s.dip.lon, (s.cdDir + _spreadDeg) % 360, _coneLen);
+      const _fanCoords = [s.dip.lon, s.dip.lat, groundM + 2];
+      const _arcSteps = 16;
+      for (let _i = 0; _i <= _arcSteps; _i++) {
+        const _ang = (s.cdDir - _spreadDeg + (2 * _spreadDeg * _i) / _arcSteps + 360) % 360;
+        const _pt = offsetLatLon(s.dip.lat, s.dip.lon, _ang, _coneLen);
+        _fanCoords.push(_pt[1], _pt[0], groundM + 2);
+      }
       cesiumViewer.entities.add({
         polygon: {
-          hierarchy: Cesium.Cartesian3.fromDegreesArrayHeights([
-            s.dip.lon, s.dip.lat, groundM + 2,
-            leftPt[1], leftPt[0], groundM + 2,
-            rightPt[1], rightPt[0], groundM + 2
-          ]),
+          hierarchy: Cesium.Cartesian3.fromDegreesArrayHeights(_fanCoords),
           material: Cesium.Color.ORANGE.withAlpha(getOp('windCone', 1)),
-          outline: true, outlineColor: Cesium.Color.ORANGE.withAlpha(0.7)
+          outline: true, outlineColor: Cesium.Color.ORANGE.withAlpha(Math.min(1, getOp('windCone', 1)))
         }
       });
     }
@@ -3605,7 +3619,7 @@ async function open3DTerrain() {
       const altLbl = w.alt_ft_agl >= 1000 ? `${(w.alt_ft_agl/1000).toFixed(w.alt_ft_agl%1000===0?0:1)}k` : `${Math.round(w.alt_ft_agl)}`;
       cesiumViewer.entities.add({
         position: Cesium.Cartesian3.fromDegrees(oLon, oLat, wAltM),
-        label: make3DLabel(`${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt`, { mono: true, scale: 0.44, fillColor: Cesium.Color.CYAN, ox: 0, oy: -8 })
+        billboard: makePillBB(`${altLbl}: ${Math.round(w.dir_from_deg)}°/${Math.round(w.speed_kt)}kt`, "#0e7490", "#67e8f9", "#ffffff", { mono: true, scale: 0.82, ox: 0, oy: -10 })
       });
     });
   } catch (e) {}
@@ -3658,7 +3672,7 @@ async function open3DTerrain() {
           cesiumViewer.entities.add({
             position: Cesium.Cartesian3.fromDegrees(p[1], p[0], am),
             point: { pixelSize: 7, color: lpCol, outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5 },
-            label: make3DLabel(lbl, { mono: true, scale: 0.44, fillColor: Cesium.Color.fromCssColorString("#f5d0fe"), ox: 0, oy: -10 })
+            billboard: makePillBB(lbl, "#4c1d95", "#c084fc", "#ffffff", { mono: true, scale: 0.82, ox: 0, oy: -12 })
           });
         });
       }
@@ -3673,7 +3687,7 @@ async function open3DTerrain() {
       position: Cesium.Cartesian3.fromDegrees(a.lon, a.lat, (a.elev || groundM) + 4),
       properties: { aerialLat: a.lat, aerialLon: a.lon, aerialLabel: a.label },
       point: { pixelSize: 9, color: col, outlineColor: Cesium.Color.WHITE, outlineWidth: 1.5 },
-      label: make3DLabel(`${a.label} ${a.grade==="AVOID"?"✕":a.grade==="UNSCANNED"?"?":`${a.score}%`}`, { scale: 0.45, fillColor: col, ox: 0, oy: -10 })
+      billboard: makePillBB(`${a.label} ${a.grade==="AVOID"?"✕":a.grade==="UNSCANNED"?"?":`${a.score}%`}`, "#1e293b", "#cbd5e1", "#ffffff", { scale: 0.82, ox: 0, oy: -12 })
     });
   });
 
@@ -3696,7 +3710,7 @@ async function open3DTerrain() {
         position: Cesium.Cartesian3.fromDegrees(h.lon, h.lat, groundM + 6),
         properties: { aerialLat: h.lat, aerialLon: h.lon, aerialLabel: h.label },
         point: { pixelSize: 7, color: Cesium.Color.fromCssColorString(colHex), outlineColor: Cesium.Color.WHITE, outlineWidth: 1 },
-        label: make3DLabel(`${sym} ${h.label}`, { scale: 0.42, fillColor: Cesium.Color.WHITE, ox: 0, oy: -9, maxDist: h.kind === "military" || h.kind === "power" ? 28000 : 14000 })
+        billboard: makePillBB(`${sym} ${h.label}`, "#7f1d1d", "#f87171", "#ffffff", { scale: 0.78, ox: 0, oy: -11, maxDist: h.kind === "military" || h.kind === "power" ? 28000 : 14000 })
       });
     });
   } catch (e) {}
@@ -3716,7 +3730,7 @@ async function open3DTerrain() {
         outline: true,
         outlineColor: col.withAlpha(0.8)
       },
-      label: make3DLabel(`🎯 ${th.type}: ${th.name}`, { scale: 0.48, fillColor: Cesium.Color.WHITE, bgColor: new Cesium.Color(0.35, 0.04, 0.04, 0.92), ox: 0, oy: -10 })
+      billboard: makePillBB(`🎯 ${th.type}: ${th.name}`, "#450a0a", "#ef4444", "#ffffff", { scale: 0.88, ox: 0, oy: -12 })
     });
   });
 
@@ -3753,7 +3767,7 @@ async function open3DTerrain() {
         alignedAxis: Cesium.Cartesian3.UNIT_Z,
         disableDepthTestDistance: Number.POSITIVE_INFINITY
       },
-      label: make3DLabel("AC START", { scale: 0.44, fillColor: Cesium.Color.LIME, oy: -20 })
+      billboard: makePillBB("AC START", "#14532d", "#4ade80", "#ffffff", { scale: 0.88, ox: 0, oy: -22 })
     });
   }
 
