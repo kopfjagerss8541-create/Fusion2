@@ -1513,11 +1513,9 @@ function computeMissionAnalysis(s) {
 
   if (s.manual_harp && Number.isFinite(s.manual_harp.lat) && Number.isFinite(s.manual_harp.lon)) {
     _rHarp = { lat: s.manual_harp.lat, lon: s.manual_harp.lon };
-    const _dLon = (s.dip_lon - _rHarp.lon) * Math.PI / 180;
-    const _l1 = _rHarp.lat * Math.PI / 180, _l2 = s.dip_lat * Math.PI / 180;
-    const _brg = (Math.atan2(Math.sin(_dLon)*Math.cos(_l2), Math.cos(_l1)*Math.sin(_l2)-Math.sin(_l1)*Math.cos(_l2)*Math.cos(_dLon)) * 180 / Math.PI + 360) % 360;
-    _rHdg = _brg;
-    _rRevHdg = (_brg + 180) % 360;
+    // Preserve configured aircraft approach heading when HARP is manually moved
+    _rHdg = hdgTrue;
+    _rRevHdg = revHdg;
     // Recalculate PRP forward from HARP by totalThrow (clamped so it stays ahead of DIP)
     const _harpToDipM = haversineM(_rHarp.lat, _rHarp.lon, s.dip_lat, s.dip_lon);
     const _useThrow = Math.min(totalThrow, Math.max(0, _harpToDipM * 0.85));
